@@ -208,48 +208,47 @@ class _LoginScreenState extends State<LoginScreen> {
 
   // HEADER
   Widget _buildBrandHeader(TextTheme textTheme) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 22),
-      decoration: BoxDecoration(
-        color: AppColors.secondary,
-        borderRadius: BorderRadius.circular(10),
-      ),
-      child: Column(
-        children: [
-          Container(
-            width: 60,
-            height: 60,
-            decoration: BoxDecoration(
-              color: AppColors.primary,
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: const Icon(
-              Icons.devices_other_rounded,
-              color: AppColors.white,
-              size: 32,
-            ),
+    return Column(
+      children: [
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final screenWidth = MediaQuery.sizeOf(context).width;
+            final availableWidth = constraints.maxWidth.isFinite
+                ? constraints.maxWidth
+                : screenWidth;
+            final logoWidth = (availableWidth * 0.82).clamp(0.0, 360.0);
+            return Center(
+              child: SizedBox(
+                width: logoWidth,
+                child: Image.asset(
+                  'assets/branding/logo_puja.png',
+                  fit: BoxFit.contain,
+                  semanticLabel: 'Logo PUJA ELEKTRONIK',
+                ),
+              ),
+            );
+          },
+        ),
+        const SizedBox(height: 10),
+        Text(
+          'PUJA ELEKTRONIK',
+          textAlign: TextAlign.center,
+          style: textTheme.titleMedium?.copyWith(
+            color: AppColors.white,
+            fontWeight: FontWeight.w700,
+            letterSpacing: 0.8,
           ),
-          const SizedBox(height: 12),
-          Text(
-            'PUJA ELEKTRONIK',
-            textAlign: TextAlign.center,
-            style: textTheme.headlineSmall?.copyWith(
-              color: AppColors.white,
-              fontWeight: FontWeight.w800,
-              letterSpacing: 1.1,
-            ),
-          ),
-          const SizedBox(height: 4),
-          Text(
+        ),
+        const SizedBox(height: 12),
+        Text(
             'Solusi Elektronik untuk Kebutuhan Anda',
             textAlign: TextAlign.center,
             style: textTheme.bodySmall?.copyWith(
-              color: AppColors.textSecondary,
+              color: AppColors.white,
               fontWeight: FontWeight.w500,
             ),
-          ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 }

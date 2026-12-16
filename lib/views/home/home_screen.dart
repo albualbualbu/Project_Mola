@@ -133,10 +133,8 @@ class _HomeScreenState extends State<HomeScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Row(
+        title: Row(
           children: [
-            Icon(Icons.memory_rounded, color: AppColors.primary, size: 23),
-            SizedBox(width: 9),
             Text('PUJA ELEKTRONIK'),
           ],
         ),
