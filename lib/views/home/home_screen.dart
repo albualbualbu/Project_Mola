@@ -3,14 +3,16 @@ import 'package:provider/provider.dart';
 
 import '../../core/constants/app_colors.dart';
 import '../../viewmodels/auth_viewmodel.dart';
+import '../../viewmodels/catalog_viewmodel.dart';
 import '../../viewmodels/category_viewmodel.dart';
 import '../../viewmodels/product_viewmodel.dart';
 import '../../viewmodels/profile_viewmodel.dart';
 import '../../widgets/error_banner.dart';
 import '../../widgets/product_card.dart';
 import '../auth/login_screen.dart';
-import '../manage_menu/manage_categories_screen.dart';
+import '../manage_menu/api_reference_products_screen.dart';
 import '../manage_menu/manage_products_screen.dart';
+import '../manage_menu/product_form_screen.dart';
 import '../menu/menu_catalog_screen.dart';
 import '../product_detail/product_detail_screen.dart';
 import '../profile/profile_screen.dart';
@@ -47,6 +49,7 @@ class _HomeScreenState extends State<HomeScreen> {
     final profileViewModel = context.read<ProfileViewModel>();
     final categoryViewModel = context.read<CategoryViewModel>();
     final productViewModel = context.read<ProductViewModel>();
+    final catalogViewModel = context.read<CatalogViewModel>();
 
     if (authViewModel.currentUser?.role == null) {
       final profileUser = await profileViewModel.fetchProfile();
@@ -57,28 +60,33 @@ class _HomeScreenState extends State<HomeScreen> {
 
     if (!mounted) return;
     await Future.wait<void>([
+      catalogViewModel.loadCatalog(forceReload: true),
       categoryViewModel.fetchCategories(fetchAllPages: true),
-      productViewModel.resetFilters(),
+      productViewModel.resetFilters(fetchAllPages: true),
     ]);
   }
 
-  Future<void> _openCatalog({int? categoryId, String? searchKeyword}) async {
+  Future<void> _openCatalog({
+    String? categoryName,
+    String? searchKeyword,
+  }) async {
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => MenuCatalogScreen(
-          initialCategoryId: categoryId,
+          initialCategoryName: categoryName,
           initialSearchKeyword: searchKeyword,
         ),
       ),
     );
     if (!mounted) return;
-    await context.read<ProductViewModel>().resetFilters();
+    context.read<CatalogViewModel>().resetFilters();
   }
 
   void _openProfile() {
     context.read<ProfileViewModel>().clearMessages();
-    Navigator.of(context)
-        .push(MaterialPageRoute<void>(builder: (_) => const ProfileScreen()));
+    Navigator.of(
+      context,
+    ).push(MaterialPageRoute<void>(builder: (_) => const ProfileScreen()));
   }
 
   Future<void> _handleLogout() async {
@@ -133,26 +141,22 @@ class _HomeScreenState extends State<HomeScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: Row(
-          children: [
-            Text('PUJA ELEKTRONIK'),
-          ],
-        ),
+        title: const Row(children: [Text('PUJA ELEKTRONIK')]),
         actions: [
           IconButton(
-            tooltip: 'Katalog Produk',
+            tooltip: 'Daftar Produk',
             onPressed: () => _openCatalog(),
             icon: const Icon(Icons.devices_other_rounded),
           ),
           IconButton(
-            tooltip: 'Profil Saya',
+            tooltip: 'Profil',
             onPressed: _openProfile,
             icon: const Icon(Icons.person_outline_rounded),
           ),
           Consumer<AuthViewModel>(
             builder: (context, authViewModel, _) {
               return IconButton(
-                tooltip: 'Logout',
+                tooltip: 'Keluar',
                 onPressed: authViewModel.isLoading ? null : _handleLogout,
                 icon: authViewModel.isLoading
                     ? const SizedBox(
@@ -178,11 +182,11 @@ class _HomeScreenState extends State<HomeScreen> {
         items: const [
           BottomNavigationBarItem(
             icon: Icon(Icons.home_outlined),
-            label: 'Home',
+            label: 'Beranda',
           ),
           BottomNavigationBarItem(
             icon: Icon(Icons.grid_view_rounded),
-            label: 'Katalog',
+            label: 'Produk',
           ),
           BottomNavigationBarItem(
             icon: Icon(Icons.person_outline),
@@ -199,54 +203,37 @@ class _HomeScreenState extends State<HomeScreen> {
             child: Center(
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 720),
-                child:
-                    Consumer3<
-                      AuthViewModel,
-                      CategoryViewModel,
-                      ProductViewModel
-                    >(
-                      builder:
-                          (
-                            context,
-                            authViewModel,
-                            categoryViewModel,
-                            productViewModel,
-                            _,
-                          ) {
-                            final user = authViewModel.currentUser;
-                            final isStoreOwner = user?.isStoreOwner ?? false;
+                child: Consumer2<AuthViewModel, CatalogViewModel>(
+                  builder: (context, authViewModel, catalogViewModel, _) {
+                    final user = authViewModel.currentUser;
+                            final isAdmin = user?.isStoreOwner ?? false;
 
                             return Column(
                               crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
-                                _buildGreetingBanner(
-                                  textTheme,
-                                  user?.name,
-                                  user?.role != null
-                                      ? user!.roleDisplayLabel
-                                      : null,
-                                ),
+                                _buildGreetingBanner(textTheme, user?.name),
                                 const SizedBox(height: 16),
                                 _buildSearchBar(),
                                 const SizedBox(height: 16),
-                                if (isStoreOwner) ...[
-                                  _buildStoreOwnerSection(
+                                if (isAdmin) ...[
+                                  _buildAdminManagementSection(
                                     textTheme,
-                                    productViewModel.electronicProducts.length,
-                                    categoryViewModel
-                                        .electronicCategories
+                                    catalogViewModel.catalogProducts.length,
+                                    catalogViewModel
+                                        .availableCategoryNames
                                         .length,
                                   ),
                                   const SizedBox(height: 16),
                                 ],
                                 _buildCategorySection(
                                   textTheme,
-                                  categoryViewModel,
+                                  catalogViewModel,
                                 ),
                                 const SizedBox(height: 20),
                                 _buildProductPreviewSection(
                                   textTheme,
-                                  productViewModel,
+                                  catalogViewModel,
+                                  isAdmin: isAdmin,
                                 ),
                               ],
                             );
@@ -261,11 +248,7 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   // GREETING HEADER
-  Widget _buildGreetingBanner(
-    TextTheme textTheme,
-    String? userName,
-    String? role,
-  ) {
+  Widget _buildGreetingBanner(TextTheme textTheme, String? userName) {
     return Container(
       padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
@@ -276,40 +259,16 @@ class _HomeScreenState extends State<HomeScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  'Halo, ${userName ?? 'Pengguna'}!',
-                  style: textTheme.titleLarge?.copyWith(
-                    color: AppColors.white,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ),
-              if (role != null)
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 4,
-                  ),
-                  decoration: BoxDecoration(
-                    color: AppColors.primary,
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Text(
-                    role.toUpperCase(),
-                    style: textTheme.labelSmall?.copyWith(
-                      color: AppColors.white,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
-            ],
+          Text(
+            'Halo, ${userName ?? 'Pengguna'}!',
+            style: textTheme.titleLarge?.copyWith(
+              color: AppColors.white,
+              fontWeight: FontWeight.w700,
+            ),
           ),
           const SizedBox(height: 6),
           Text(
-            'Katalog elektronik pilihan',
+            'Temukan produk elektronik pilihan Anda',
             style: textTheme.bodyMedium?.copyWith(
               color: AppColors.textSecondary,
             ),
@@ -331,7 +290,7 @@ class _HomeScreenState extends State<HomeScreen> {
               _openCatalog(searchKeyword: value.trim());
             },
             decoration: const InputDecoration(
-              hintText: 'Cari perangkat dan aksesoris',
+              hintText: 'Cari produk elektronik...',
               prefixIcon: Icon(Icons.search_rounded),
             ),
           ),
@@ -348,8 +307,8 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  // STORE OWNER MANAGEMENT SECTION
-  Widget _buildStoreOwnerSection(
+  // ADMIN DASHBOARD SECTION
+  Widget _buildAdminManagementSection(
     TextTheme textTheme,
     int productCount,
     int categoryCount,
@@ -366,7 +325,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
-                    'Menu Pengelolaan Pemilik Toko',
+                    'Dashboard',
                     style: textTheme.titleMedium?.copyWith(
                       fontWeight: FontWeight.w700,
                       color: AppColors.white,
@@ -380,7 +339,7 @@ class _HomeScreenState extends State<HomeScreen> {
               children: [
                 Expanded(
                   child: _StoreMetric(
-                    label: 'Produk termuat',
+                    label: 'Produk Toko',
                     value: '$productCount',
                   ),
                 ),
@@ -406,7 +365,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       ),
                     );
                     if (!mounted) return;
-                    await context.read<ProductViewModel>().resetFilters();
+                    context.read<CatalogViewModel>().resetFilters();
                   },
                   icon: const Icon(Icons.inventory_2_outlined, size: 18),
                   label: const Text('Kelola Produk'),
@@ -415,16 +374,23 @@ class _HomeScreenState extends State<HomeScreen> {
                   onPressed: () async {
                     await Navigator.of(context).push(
                       MaterialPageRoute<void>(
-                        builder: (_) => const ManageCategoriesScreen(),
+                        builder: (_) => const ProductFormScreen(),
                       ),
                     );
-                    if (!mounted) return;
-                    await context.read<CategoryViewModel>().fetchCategories(
-                      fetchAllPages: true,
+                  },
+                  icon: const Icon(Icons.add_rounded, size: 18),
+                  label: const Text('Tambah Produk'),
+                ),
+                OutlinedButton.icon(
+                  onPressed: () async {
+                    await Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => const ApiReferenceProductsScreen(),
+                      ),
                     );
                   },
-                  icon: const Icon(Icons.category_outlined, size: 18),
-                  label: const Text('Kelola Kategori'),
+                  icon: const Icon(Icons.store_mall_directory_outlined, size: 18),
+                  label: const Text('Katalog Supplier'),
                 ),
               ],
             ),
@@ -437,29 +403,26 @@ class _HomeScreenState extends State<HomeScreen> {
   // CATEGORY SECTION
   Widget _buildCategorySection(
     TextTheme textTheme,
-    CategoryViewModel categoryViewModel,
+    CatalogViewModel catalogViewModel,
   ) {
-    final relevantCategories = categoryViewModel.electronicCategories;
+    final categories = catalogViewModel.availableCategoryNames;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          'Kategori Elektronik',
+          'Kategori',
           style: textTheme.titleMedium?.copyWith(
             fontWeight: FontWeight.w700,
             color: AppColors.white,
           ),
         ),
         const SizedBox(height: 10),
-        if (categoryViewModel.isLoading && categoryViewModel.categories.isEmpty)
+        if (catalogViewModel.isLoading && !catalogViewModel.hasLoaded)
           const LinearProgressIndicator(color: AppColors.primary)
-        else if (categoryViewModel.errorMessage != null &&
-            categoryViewModel.categories.isEmpty)
-          ErrorBanner(message: categoryViewModel.errorMessage!)
-        else if (relevantCategories.isEmpty)
+        else if (categories.isEmpty)
           Text(
-            'Belum ada kategori elektronik tersedia.',
+            'Belum ada kategori tersedia.',
             style: textTheme.bodySmall?.copyWith(
               color: AppColors.textSecondary,
             ),
@@ -469,15 +432,15 @@ class _HomeScreenState extends State<HomeScreen> {
             height: 40,
             child: ListView.separated(
               scrollDirection: Axis.horizontal,
-              itemCount: relevantCategories.length,
+              itemCount: categories.length,
               separatorBuilder: (_, _) => const SizedBox(width: 8),
               itemBuilder: (context, index) {
-                final category = relevantCategories[index];
+                final categoryName = categories[index];
                 return ActionChip(
-                  label: Text(category.name),
+                  label: Text(categoryName),
                   backgroundColor: AppColors.surfaceSoft,
                   side: const BorderSide(color: AppColors.border),
-                  onPressed: () => _openCatalog(categoryId: category.id),
+                  onPressed: () => _openCatalog(categoryName: categoryName),
                 );
               },
             ),
@@ -489,9 +452,10 @@ class _HomeScreenState extends State<HomeScreen> {
   // PRODUCT PREVIEW SECTION
   Widget _buildProductPreviewSection(
     TextTheme textTheme,
-    ProductViewModel productViewModel,
-  ) {
-    final previewProducts = productViewModel.electronicProducts
+    CatalogViewModel catalogViewModel, {
+    required bool isAdmin,
+  }) {
+    final previewProducts = catalogViewModel.activeCatalogProducts
         .take(4)
         .toList();
 
@@ -502,7 +466,7 @@ class _HomeScreenState extends State<HomeScreen> {
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
             Text(
-              'Produk Elektronik',
+              'Produk Toko',
               style: textTheme.titleMedium?.copyWith(
                 fontWeight: FontWeight.w700,
                 color: AppColors.white,
@@ -511,7 +475,7 @@ class _HomeScreenState extends State<HomeScreen> {
             TextButton(
               onPressed: () => _openCatalog(),
               child: const Text(
-                'Semua Produk',
+                'Daftar Produk',
                 style: TextStyle(
                   color: AppColors.primary,
                   fontWeight: FontWeight.w700,
@@ -521,25 +485,46 @@ class _HomeScreenState extends State<HomeScreen> {
           ],
         ),
         const SizedBox(height: 8),
-        if (productViewModel.isLoading && previewProducts.isEmpty)
+        if (catalogViewModel.isLoading && !catalogViewModel.hasLoaded)
           const Center(
             child: Padding(
               padding: EdgeInsets.all(24),
               child: CircularProgressIndicator(color: AppColors.primary),
             ),
           )
-        else if (productViewModel.errorMessage != null &&
+        else if (catalogViewModel.errorMessage != null &&
             previewProducts.isEmpty)
-          ErrorBanner(message: productViewModel.errorMessage!)
+          ErrorBanner(message: catalogViewModel.errorMessage!)
         else if (previewProducts.isEmpty)
           Card(
             child: Padding(
               padding: const EdgeInsets.all(20),
-              child: Text(
-                'Belum ada produk yang tersedia dari server.',
-                style: textTheme.bodyMedium?.copyWith(
-                  color: AppColors.textSecondary,
-                ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    isAdmin
+                        ? 'Belum ada produk di toko. Tambahkan produk baru untuk mulai menjual.'
+                        : 'Belum ada produk yang tersedia saat ini.',
+                    style: textTheme.bodyMedium?.copyWith(
+                      color: AppColors.textSecondary,
+                    ),
+                  ),
+                  if (isAdmin) ...[
+                    const SizedBox(height: 12),
+                    ElevatedButton.icon(
+                      onPressed: () {
+                        Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => const ProductFormScreen(),
+                          ),
+                        );
+                      },
+                      icon: const Icon(Icons.add_rounded, size: 18),
+                      label: const Text('Tambah Produk'),
+                    ),
+                  ],
+                ],
               ),
             ),
           )
@@ -564,10 +549,8 @@ class _HomeScreenState extends State<HomeScreen> {
                     onTap: () {
                       Navigator.of(context).push(
                         MaterialPageRoute<void>(
-                          builder: (_) => ProductDetailScreen(
-                            productId: product.id,
-                            initialProduct: product,
-                          ),
+                          builder: (_) =>
+                              ProductDetailScreen(catalogProduct: product),
                         ),
                       );
                     },

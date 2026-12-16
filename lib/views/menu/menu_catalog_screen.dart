@@ -2,21 +2,20 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/constants/app_colors.dart';
-import '../../viewmodels/category_viewmodel.dart';
-import '../../viewmodels/product_viewmodel.dart';
+import '../../viewmodels/catalog_viewmodel.dart';
 import '../../widgets/error_banner.dart';
 import '../../widgets/product_card.dart';
 import '../product_detail/product_detail_screen.dart';
 
-// PRODUCT CATALOG PAGE
+// INDEPENDENT CATALOG PAGE
 class MenuCatalogScreen extends StatefulWidget {
   const MenuCatalogScreen({
     super.key,
-    this.initialCategoryId,
+    this.initialCategoryName,
     this.initialSearchKeyword,
   });
 
-  final int? initialCategoryId;
+  final String? initialCategoryName;
   final String? initialSearchKeyword;
 
   @override
@@ -46,37 +45,32 @@ class _MenuCatalogScreenState extends State<MenuCatalogScreen> {
   }
 
   Future<void> _loadInitialData() async {
-    final categoryViewModel = context.read<CategoryViewModel>();
-    final productViewModel = context.read<ProductViewModel>();
-
-    if (categoryViewModel.categories.isEmpty) {
-      await categoryViewModel.fetchCategories(fetchAllPages: true);
-    }
-
+    final catalogViewModel = context.read<CatalogViewModel>();
+    await catalogViewModel.loadCatalog();
     if (!mounted) return;
-    await productViewModel.applyFilters(
+    catalogViewModel.applyFilters(
       search: widget.initialSearchKeyword ?? '',
-      categoryId: widget.initialCategoryId,
-      clearCategory: widget.initialCategoryId == null,
+      categoryName: widget.initialCategoryName,
+      clearCategory: widget.initialCategoryName == null,
       clearPriceFilter: true,
     );
   }
 
-  Future<void> _submitSearch() async {
+  void _submitSearch() {
     FocusScope.of(context).unfocus();
-    await context.read<ProductViewModel>().applyFilters(
+    context.read<CatalogViewModel>().applyFilters(
       search: _searchController.text,
     );
   }
 
   // PRICE FILTER BOTTOM SHEET
   Future<void> _showPriceFilterSheet() async {
-    final productViewModel = context.read<ProductViewModel>();
+    final catalogViewModel = context.read<CatalogViewModel>();
     final minController = TextEditingController(
-      text: productViewModel.minPrice?.round().toString() ?? '',
+      text: catalogViewModel.minPrice?.round().toString() ?? '',
     );
     final maxController = TextEditingController(
-      text: productViewModel.maxPrice?.round().toString() ?? '',
+      text: catalogViewModel.maxPrice?.round().toString() ?? '',
     );
 
     final action = await showModalBottomSheet<String>(
@@ -107,7 +101,7 @@ class _MenuCatalogScreenState extends State<MenuCatalogScreen> {
                 keyboardType: TextInputType.number,
                 decoration: const InputDecoration(
                   labelText: 'Harga Minimum (Rp)',
-                  hintText: 'Contoh: 3000',
+                  hintText: 'Contoh: 50000',
                 ),
               ),
               const SizedBox(height: 12),
@@ -116,7 +110,7 @@ class _MenuCatalogScreenState extends State<MenuCatalogScreen> {
                 keyboardType: TextInputType.number,
                 decoration: const InputDecoration(
                   labelText: 'Harga Maksimum (Rp)',
-                  hintText: 'Contoh: 25000',
+                  hintText: 'Contoh: 5000000',
                 ),
               ),
               const SizedBox(height: 18),
@@ -150,7 +144,7 @@ class _MenuCatalogScreenState extends State<MenuCatalogScreen> {
     }
 
     if (action == 'reset') {
-      await productViewModel.applyFilters(clearPriceFilter: true);
+      catalogViewModel.applyFilters(clearPriceFilter: true);
     } else if (action == 'apply') {
       final minVal = double.tryParse(minController.text.trim());
       final maxVal = double.tryParse(maxController.text.trim());
@@ -169,7 +163,7 @@ class _MenuCatalogScreenState extends State<MenuCatalogScreen> {
             ),
           );
       } else {
-        await productViewModel.applyFilters(
+        catalogViewModel.applyFilters(
           minPrice: minVal,
           maxPrice: maxVal,
           clearPriceFilter: minVal == null && maxVal == null,
@@ -185,13 +179,13 @@ class _MenuCatalogScreenState extends State<MenuCatalogScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Katalog Produk'),
+        title: const Text('Daftar Produk'),
         actions: [
-          Consumer<ProductViewModel>(
-            builder: (context, productViewModel, _) {
+          Consumer<CatalogViewModel>(
+            builder: (context, catalogViewModel, _) {
               final hasPriceFilter =
-                  productViewModel.minPrice != null ||
-                  productViewModel.maxPrice != null;
+                  catalogViewModel.minPrice != null ||
+                  catalogViewModel.maxPrice != null;
               return IconButton(
                 tooltip: 'Filter Harga',
                 onPressed: _showPriceFilterSheet,
@@ -251,17 +245,14 @@ class _MenuCatalogScreenState extends State<MenuCatalogScreen> {
                 ),
               ),
               const SizedBox(width: 8),
-              ElevatedButton(
-                onPressed: _submitSearch,
-                child: const Text('Cari'),
-              ),
+              ElevatedButton(onPressed: _submitSearch, child: const Text('Cari')),
             ],
           ),
           const SizedBox(height: 12),
-          Consumer2<CategoryViewModel, ProductViewModel>(
-            builder: (context, categoryViewModel, productViewModel, _) {
-              final categories = categoryViewModel.electronicCategories;
-              final selectedCategoryId = productViewModel.selectedCategoryId;
+          Consumer<CatalogViewModel>(
+            builder: (context, catalogViewModel, _) {
+              final categories = catalogViewModel.availableCategoryNames;
+              final selectedCategory = catalogViewModel.selectedCategoryName;
 
               return SizedBox(
                 height: 38,
@@ -272,35 +263,39 @@ class _MenuCatalogScreenState extends State<MenuCatalogScreen> {
                       padding: const EdgeInsets.only(right: 8),
                       child: ChoiceChip(
                         label: const Text('Semua'),
-                        selected: selectedCategoryId == null,
+                        selected: selectedCategory == null,
                         selectedColor: AppColors.primary,
                         labelStyle: TextStyle(
-                          color: selectedCategoryId == null
+                          color: selectedCategory == null
                               ? AppColors.white
                               : AppColors.dark,
                           fontWeight: FontWeight.w600,
                         ),
                         onSelected: (_) {
-                          productViewModel.applyFilters(clearCategory: true);
+                          catalogViewModel.applyFilters(clearCategory: true);
                         },
                       ),
                     ),
-                    for (final category in categories)
+                    for (final categoryName in categories)
                       Padding(
                         padding: const EdgeInsets.only(right: 8),
                         child: ChoiceChip(
-                          label: Text(category.name),
-                          selected: selectedCategoryId == category.id,
+                          label: Text(categoryName),
+                          selected:
+                              selectedCategory?.toLowerCase() ==
+                              categoryName.toLowerCase(),
                           selectedColor: AppColors.primary,
                           labelStyle: TextStyle(
-                            color: selectedCategoryId == category.id
+                            color:
+                                selectedCategory?.toLowerCase() ==
+                                    categoryName.toLowerCase()
                                 ? AppColors.white
                                 : AppColors.dark,
                             fontWeight: FontWeight.w600,
                           ),
                           onSelected: (_) {
-                            productViewModel.applyFilters(
-                              categoryId: category.id,
+                            catalogViewModel.applyFilters(
+                              categoryName: categoryName,
                             );
                           },
                         ),
@@ -315,29 +310,31 @@ class _MenuCatalogScreenState extends State<MenuCatalogScreen> {
     );
   }
 
-  // PRODUCT GRID & PAGINATION
+  // PRODUCT GRID
   Widget _buildProductContent() {
-    return Consumer<ProductViewModel>(
-      builder: (context, productViewModel, _) {
-        final visibleProducts = productViewModel.electronicProducts;
+    return Consumer<CatalogViewModel>(
+      builder: (context, catalogViewModel, _) {
+        final visibleProducts = catalogViewModel.filteredActiveProducts;
 
-        if (productViewModel.isLoading && visibleProducts.isEmpty) {
+        if (catalogViewModel.isLoading && !catalogViewModel.hasLoaded) {
           return const Center(
             child: CircularProgressIndicator(color: AppColors.primary),
           );
         }
 
-        if (productViewModel.errorMessage != null && visibleProducts.isEmpty) {
+        if (catalogViewModel.errorMessage != null &&
+            catalogViewModel.catalogProducts.isEmpty) {
           return Center(
             child: Padding(
               padding: const EdgeInsets.all(24),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  ErrorBanner(message: productViewModel.errorMessage!),
+                  ErrorBanner(message: catalogViewModel.errorMessage!),
                   const SizedBox(height: 16),
                   ElevatedButton.icon(
-                    onPressed: productViewModel.fetchProducts,
+                    onPressed: () =>
+                        catalogViewModel.loadCatalog(forceReload: true),
                     icon: const Icon(Icons.refresh_rounded),
                     label: const Text('Coba Lagi'),
                   ),
@@ -348,6 +345,7 @@ class _MenuCatalogScreenState extends State<MenuCatalogScreen> {
         }
 
         if (visibleProducts.isEmpty) {
+          final isEmptyCatalog = catalogViewModel.activeCatalogProducts.isEmpty;
           return Center(
             child: Padding(
               padding: const EdgeInsets.all(24),
@@ -355,13 +353,16 @@ class _MenuCatalogScreenState extends State<MenuCatalogScreen> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   const Icon(
-                    Icons.search_off_rounded,
+                    Icons.devices_other_rounded,
                     size: 56,
                     color: AppColors.textSecondary,
                   ),
                   const SizedBox(height: 12),
                   Text(
-                    'Belum ada produk elektronik yang sesuai.',
+                    isEmptyCatalog
+                        ? 'Belum ada produk tersedia.'
+                        : 'Produk tidak ditemukan.',
+                    textAlign: TextAlign.center,
                     style: Theme.of(context).textTheme.titleMedium?.copyWith(
                       fontWeight: FontWeight.w700,
                       color: AppColors.white,
@@ -369,34 +370,25 @@ class _MenuCatalogScreenState extends State<MenuCatalogScreen> {
                   ),
                   const SizedBox(height: 6),
                   Text(
-                    'Coba ubah kata kunci pencarian, pilih kategori lain, atau muat halaman berikutnya.',
+                    isEmptyCatalog
+                        ? 'Silakan periksa kembali nanti.'
+                        : 'Coba ubah kata kunci pencarian atau reset filter.',
                     textAlign: TextAlign.center,
-                    style: Theme.of(context).textTheme.bodySmall
-                        ?.copyWith(color: AppColors.textSecondary),
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: AppColors.textSecondary,
+                    ),
                   ),
-                  const SizedBox(height: 16),
-                  Wrap(
-                    spacing: 10,
-                    runSpacing: 10,
-                    alignment: WrapAlignment.center,
-                    children: [
-                      if (productViewModel.hasNextPage)
-                        ElevatedButton(
-                          onPressed: productViewModel.isLoadingMore
-                              ? null
-                              : productViewModel.loadMoreProducts,
-                          child: const Text('Muat Halaman Berikutnya'),
-                        ),
-                      OutlinedButton(
-                        onPressed: () {
-                          _searchController.clear();
-                          setState(() {});
-                          productViewModel.resetFilters();
-                        },
-                        child: const Text('Reset Filter'),
-                      ),
-                    ],
-                  ),
+                  if (!isEmptyCatalog) ...[
+                    const SizedBox(height: 16),
+                    OutlinedButton(
+                      onPressed: () {
+                        _searchController.clear();
+                        setState(() {});
+                        catalogViewModel.resetFilters();
+                      },
+                      child: const Text('Reset Filter'),
+                    ),
+                  ],
                 ],
               ),
             ),
@@ -404,7 +396,7 @@ class _MenuCatalogScreenState extends State<MenuCatalogScreen> {
         }
 
         return RefreshIndicator(
-          onRefresh: productViewModel.fetchProducts,
+          onRefresh: () => catalogViewModel.loadCatalog(forceReload: true),
           child: LayoutBuilder(
             builder: (context, constraints) {
               final crossAxisCount = constraints.maxWidth >= 900
@@ -413,73 +405,30 @@ class _MenuCatalogScreenState extends State<MenuCatalogScreen> {
                   ? 3
                   : 2;
 
-              return CustomScrollView(
+              return GridView.builder(
                 physics: const AlwaysScrollableScrollPhysics(),
-                slivers: [
-                  if (productViewModel.isLoading)
-                    const SliverToBoxAdapter(
-                      child: LinearProgressIndicator(color: AppColors.primary),
-                    ),
-                  if (productViewModel.errorMessage != null)
-                    SliverToBoxAdapter(
-                      child: Padding(
-                        padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-                        child: ErrorBanner(
-                          message: productViewModel.errorMessage!,
+                padding: const EdgeInsets.all(16),
+                itemCount: visibleProducts.length,
+                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: crossAxisCount,
+                  crossAxisSpacing: 12,
+                  mainAxisSpacing: 12,
+                  childAspectRatio: 0.72,
+                ),
+                itemBuilder: (context, index) {
+                  final product = visibleProducts[index];
+                  return ProductCard(
+                    product: product,
+                    onTap: () {
+                      Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) =>
+                              ProductDetailScreen(catalogProduct: product),
                         ),
-                      ),
-                    ),
-                  SliverPadding(
-                    padding: const EdgeInsets.all(16),
-                    sliver: SliverGrid(
-                      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                        crossAxisCount: crossAxisCount,
-                        crossAxisSpacing: 12,
-                        mainAxisSpacing: 12,
-                        childAspectRatio: 0.72,
-                      ),
-                      delegate: SliverChildBuilderDelegate((context, index) {
-                        final product = visibleProducts[index];
-                        return ProductCard(
-                          product: product,
-                          onTap: () {
-                            Navigator.of(context).push(
-                              MaterialPageRoute<void>(
-                                builder: (_) => ProductDetailScreen(
-                                  productId: product.id,
-                                  initialProduct: product,
-                                ),
-                              ),
-                            );
-                          },
-                        );
-                      }, childCount: visibleProducts.length),
-                    ),
-                  ),
-                  if (productViewModel.hasNextPage)
-                    SliverToBoxAdapter(
-                      child: Padding(
-                        padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
-                        child: Center(
-                          child: OutlinedButton(
-                            onPressed: productViewModel.isLoadingMore
-                                ? null
-                                : productViewModel.loadMoreProducts,
-                            child: productViewModel.isLoadingMore
-                                ? const SizedBox(
-                                    width: 18,
-                                    height: 18,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2,
-                                      color: AppColors.white,
-                                    ),
-                                  )
-                                : const Text('Muat Lebih Banyak'),
-                          ),
-                        ),
-                      ),
-                    ),
-                ],
+                      );
+                    },
+                  );
+                },
               );
             },
           ),

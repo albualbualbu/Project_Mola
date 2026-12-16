@@ -29,11 +29,8 @@ class ProductViewModel extends ChangeNotifier {
   String? _successMessage;
 
   List<ProductModel> get products => _products;
-  List<ProductModel> get electronicProducts => _products.where((product) {
-    final category = product.category;
-    if (category == null) return true;
-    return category.isRelevantToElectronics;
-  }).toList();
+  List<ProductModel> get electronicProducts =>
+      _products.where((product) => product.isRelevantToElectronics).toList();
   ProductModel? get selectedProduct => _selectedProduct;
   PaginationModel? get pagination => _pagination;
 

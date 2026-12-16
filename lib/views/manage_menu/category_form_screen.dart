@@ -129,8 +129,7 @@ class _CategoryFormScreenState extends State<CategoryFormScreen> {
           child: Padding(
             padding: EdgeInsets.all(24),
             child: ErrorBanner(
-              message:
-                  'Akses ditolak. Fitur ini hanya tersedia untuk Pemilik Toko.',
+              message: 'Akses ditolak. Halaman ini hanya dapat diakses Admin.',
             ),
           ),
         ),

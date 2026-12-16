@@ -8,7 +8,9 @@ import 'repositories/auth_repository.dart';
 import 'repositories/category_repository.dart';
 import 'repositories/product_repository.dart';
 import 'repositories/profile_repository.dart';
+import 'services/local_catalog_service.dart';
 import 'viewmodels/auth_viewmodel.dart';
+import 'viewmodels/catalog_viewmodel.dart';
 import 'viewmodels/category_viewmodel.dart';
 import 'viewmodels/product_viewmodel.dart';
 import 'viewmodels/profile_viewmodel.dart';
@@ -24,6 +26,7 @@ void main() {
   final profileRepository = ProfileRepository(apiClient: apiClient);
   final categoryRepository = CategoryRepository(apiClient: apiClient);
   final productRepository = ProductRepository(apiClient: apiClient);
+  final localCatalogService = LocalCatalogService();
 
   runApp(
     PujaElektronikApp(
@@ -33,6 +36,7 @@ void main() {
       profileRepository: profileRepository,
       categoryRepository: categoryRepository,
       productRepository: productRepository,
+      localCatalogService: localCatalogService,
     ),
   );
 }
@@ -47,10 +51,12 @@ class PujaElektronikApp extends StatelessWidget {
     required this.profileRepository,
     this.categoryRepository,
     this.productRepository,
+    this.localCatalogService,
     this.authViewModel,
     this.profileViewModel,
     this.categoryViewModel,
     this.productViewModel,
+    this.catalogViewModel,
   });
 
   final TokenStorage tokenStorage;
@@ -59,10 +65,12 @@ class PujaElektronikApp extends StatelessWidget {
   final ProfileRepository profileRepository;
   final CategoryRepository? categoryRepository;
   final ProductRepository? productRepository;
+  final LocalCatalogService? localCatalogService;
   final AuthViewModel? authViewModel;
   final ProfileViewModel? profileViewModel;
   final CategoryViewModel? categoryViewModel;
   final ProductViewModel? productViewModel;
+  final CatalogViewModel? catalogViewModel;
 
   @override
   Widget build(BuildContext context) {
@@ -70,6 +78,8 @@ class PujaElektronikApp extends StatelessWidget {
         categoryRepository ?? CategoryRepository(apiClient: apiClient);
     final resolvedProductRepository =
         productRepository ?? ProductRepository(apiClient: apiClient);
+    final resolvedLocalCatalogService =
+        localCatalogService ?? LocalCatalogService();
 
     return MultiProvider(
       // DEPENDENCY & VIEWMODEL PROVIDERS
@@ -80,6 +90,7 @@ class PujaElektronikApp extends StatelessWidget {
         Provider<ProfileRepository>.value(value: profileRepository),
         Provider<CategoryRepository>.value(value: resolvedCategoryRepository),
         Provider<ProductRepository>.value(value: resolvedProductRepository),
+        Provider<LocalCatalogService>.value(value: resolvedLocalCatalogService),
         ChangeNotifierProvider<AuthViewModel>(
           create: (_) =>
               authViewModel ??
@@ -103,6 +114,11 @@ class PujaElektronikApp extends StatelessWidget {
           create: (_) =>
               productViewModel ??
               ProductViewModel(productRepository: resolvedProductRepository),
+        ),
+        ChangeNotifierProvider<CatalogViewModel>(
+          create: (_) =>
+              catalogViewModel ??
+              CatalogViewModel(localCatalogService: resolvedLocalCatalogService),
         ),
       ],
       child: MaterialApp(

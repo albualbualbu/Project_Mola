@@ -40,6 +40,38 @@ class ProductModel {
     return UserModel.resolveStorageUrl(imageUrl ?? image);
   }
 
+  // ELECTRONICS RELEVANCE FILTER
+  static const List<String> _nonElectronicsProductKeywords = <String>[
+    'weverse',
+    'photocard',
+    'storage rack',
+    'flower vase',
+    'kemeja',
+    'celana',
+    'blouse',
+    'sepeda',
+    'resistance band',
+    'cake',
+    'mochi',
+    'kue',
+  ];
+
+  bool get isRelevantToElectronics {
+    final cat = category;
+    if (cat == null || !cat.isRelevantToElectronics) {
+      return false;
+    }
+
+    final text = '$name $slug'.toLowerCase();
+    for (final keyword in _nonElectronicsProductKeywords) {
+      if (text.contains(keyword)) {
+        return false;
+      }
+    }
+
+    return true;
+  }
+
   // JSON PARSING
   factory ProductModel.fromJson(Map<String, dynamic> json) {
     final rawCategory = json['category'];
