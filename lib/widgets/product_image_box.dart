@@ -27,13 +27,13 @@ class ProductImageBox extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final decodedBytes = _decodeBase64(imageBase64);
+    final memoryBytes = _decodeBase64(imageBase64);
     final url = imageUrl?.trim();
 
     Widget content;
-    if (decodedBytes != null) {
+    if (memoryBytes != null) {
       content = Image.memory(
-        decodedBytes,
+        memoryBytes,
         width: width,
         height: height,
         fit: BoxFit.cover,
@@ -68,7 +68,7 @@ class ProductImageBox extends StatelessWidget {
     );
   }
 
-  Uint8List? _decodeBase64(String? raw) {
+  static Uint8List? _decodeBase64(String? raw) {
     if (raw == null || raw.trim().isEmpty) return null;
     try {
       return base64Decode(raw.trim());

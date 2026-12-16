@@ -50,18 +50,20 @@ class CategoryModel {
     'buku',
   ];
 
-  static const List<String> _coreCategorySlugs = <String>[
+  static const List<String> _electronicsSlugs = <String>[
     'elektronik',
     'peralatan-rumah',
+    'aksesoris',
   ];
 
-  static const List<String> _techDescriptionKeywords = <String>[
+  static const List<String> _electronicsKeywords = <String>[
     'elektronik',
+    'peralatan rumah',
+    'peralatan-rumah',
     'gadget',
     'komputer',
     'laptop',
     'smartphone',
-    'mobile',
     'perangkat',
     'audio',
     'speaker',
@@ -71,17 +73,15 @@ class CategoryModel {
     'gaming',
     'charger',
     'kabel',
-    'lampu led',
+    'lampu',
     'kipas',
     'rice cooker',
     'blender',
   ];
 
   bool get isRelevantToElectronics {
-    final lowerName = name.trim().toLowerCase();
-    final lowerSlug = slug.trim().toLowerCase();
-    final lowerDesc = (description ?? '').trim().toLowerCase();
-    final combined = '$lowerName $lowerSlug $lowerDesc';
+    final normalizedSlug = slug.trim().toLowerCase();
+    final combined = '$name $slug ${description ?? ''}'.toLowerCase();
 
     for (final keyword in _excludedKeywords) {
       if (combined.contains(keyword)) {
@@ -89,25 +89,22 @@ class CategoryModel {
       }
     }
 
-    if (_coreCategorySlugs.contains(lowerSlug) ||
-        lowerName == 'elektronik' ||
-        lowerName == 'peralatan rumah') {
+    if (_electronicsSlugs.contains(normalizedSlug)) {
       return true;
     }
 
-    if (lowerSlug == 'aksesoris' || lowerName == 'aksesoris') {
-      if (lowerDesc.isEmpty) {
-        return true;
-      }
-      for (final keyword in _techDescriptionKeywords) {
-        if (lowerDesc.contains(keyword)) {
-          return true;
-        }
-      }
-      return false;
+    if (combined.contains('aksesoris')) {
+      final hasTechContext =
+          normalizedSlug == 'aksesoris' ||
+          combined.contains('gadget') ||
+          combined.contains('elektronik') ||
+          combined.contains('komputer') ||
+          combined.contains('hp') ||
+          combined.contains('handphone');
+      return hasTechContext;
     }
 
-    for (final keyword in _techDescriptionKeywords) {
+    for (final keyword in _electronicsKeywords) {
       if (combined.contains(keyword)) {
         return true;
       }

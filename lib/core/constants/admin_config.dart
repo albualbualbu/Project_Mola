@@ -1,16 +1,14 @@
-// DEDICATED ADMIN CONFIGURATION (COURSEWORK DEMO)
-// Catatan Keamanan: Konfigurasi email admin lokal ini hanya digunakan untuk
-// kebutuhan demonstrasi tugas agar aplikasi Puja Elektronik memiliki admin
-// mandiri tanpa memakai akun admin bersama pada API dosen. Pada sistem produksi
-// nyata, verifikasi hak akses admin wajib divalidasi oleh backend/server.
+// DEDICATED ADMIN CONFIGURATION
+// Catatan Keamanan:
+// Penetapan admin berbasis email lokal digunakan untuk isolasi pengelolaan
+// katalog Puja Elektronik tanpa memakai akun admin bersama pada API.
+// Untuk sistem produksi, verifikasi role admin wajib divalidasi oleh backend.
 class AdminConfig {
-  AdminConfig._();
+  const AdminConfig._();
 
   static const String adminEmail = 'admin.puja@elektronik.test';
 
-  static const Set<String> adminEmails = <String>{
-    adminEmail,
-  };
+  static const Set<String> adminEmails = <String>{adminEmail};
 
   static bool isPujaAdminEmail(String? email) {
     if (email == null) return false;

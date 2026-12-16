@@ -118,7 +118,9 @@ class PujaElektronikApp extends StatelessWidget {
         ChangeNotifierProvider<CatalogViewModel>(
           create: (_) =>
               catalogViewModel ??
-              CatalogViewModel(localCatalogService: resolvedLocalCatalogService),
+              CatalogViewModel(
+                localCatalogService: resolvedLocalCatalogService,
+              ),
         ),
       ],
       child: MaterialApp(

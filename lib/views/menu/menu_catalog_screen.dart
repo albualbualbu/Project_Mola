@@ -183,6 +183,43 @@ class _MenuCatalogScreenState extends State<MenuCatalogScreen> {
         actions: [
           Consumer<CatalogViewModel>(
             builder: (context, catalogViewModel, _) {
+              return PopupMenuButton<CatalogSortOption>(
+                tooltip: 'Urutkan Produk',
+                initialValue: catalogViewModel.sortOption,
+                onSelected: (option) {
+                  catalogViewModel.applyFilters(sortOption: option);
+                },
+                icon: Icon(
+                  Icons.sort_rounded,
+                  color: catalogViewModel.sortOption != CatalogSortOption.newest
+                      ? AppColors.primary
+                      : null,
+                ),
+                itemBuilder: (context) => [
+                  for (final option in CatalogSortOption.values)
+                    PopupMenuItem<CatalogSortOption>(
+                      value: option,
+                      child: Row(
+                        children: [
+                          if (catalogViewModel.sortOption == option)
+                            const Icon(
+                              Icons.check_rounded,
+                              size: 18,
+                              color: AppColors.primary,
+                            )
+                          else
+                            const SizedBox(width: 18),
+                          const SizedBox(width: 8),
+                          Text(option.label),
+                        ],
+                      ),
+                    ),
+                ],
+              );
+            },
+          ),
+          Consumer<CatalogViewModel>(
+            builder: (context, catalogViewModel, _) {
               final hasPriceFilter =
                   catalogViewModel.minPrice != null ||
                   catalogViewModel.maxPrice != null;
@@ -362,7 +399,6 @@ class _MenuCatalogScreenState extends State<MenuCatalogScreen> {
                     isEmptyCatalog
                         ? 'Belum ada produk tersedia.'
                         : 'Produk tidak ditemukan.',
-                    textAlign: TextAlign.center,
                     style: Theme.of(context).textTheme.titleMedium?.copyWith(
                       fontWeight: FontWeight.w700,
                       color: AppColors.white,

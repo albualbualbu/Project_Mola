@@ -44,10 +44,7 @@ class UserModel {
     if (isPujaAdmin) {
       return 'Admin';
     }
-    if (role?.toLowerCase() == 'customer') {
-      return 'Pembeli';
-    }
-    return role != null && role!.isNotEmpty ? 'Pembeli' : '-';
+    return 'Pembeli';
   }
 
   // JSON PARSING

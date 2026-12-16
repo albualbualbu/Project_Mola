@@ -14,7 +14,7 @@ import '../../viewmodels/category_viewmodel.dart';
 import '../../widgets/error_banner.dart';
 import '../../widgets/product_image_box.dart';
 
-// INDEPENDENT CATALOG PRODUCT FORM PAGE (ADMIN ONLY)
+// STORE PRODUCT FORM PAGE (ADMIN ONLY)
 class ProductFormScreen extends StatefulWidget {
   const ProductFormScreen({super.key, this.catalogProduct});
 
@@ -80,7 +80,10 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
 
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted) return;
+      final catalogViewModel = context.read<CatalogViewModel>();
       final categoryViewModel = context.read<CategoryViewModel>();
+      await catalogViewModel.loadCatalog();
+      if (!mounted) return;
       if (categoryViewModel.categories.isEmpty) {
         await categoryViewModel.fetchCategories(fetchAllPages: true);
       }
@@ -100,7 +103,10 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
     super.dispose();
   }
 
-  List<String> _buildCategoryOptions(CategoryViewModel categoryViewModel) {
+  List<String> _buildCategoryOptions(
+    CatalogViewModel catalogViewModel,
+    CategoryViewModel categoryViewModel,
+  ) {
     final options = <String>[];
     final seen = <String>{};
 
@@ -111,6 +117,9 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
       }
     }
 
+    for (final catName in catalogViewModel.selectableCategoryNames) {
+      addOption(catName);
+    }
     for (final cat in categoryViewModel.electronicCategories) {
       addOption(cat.name);
     }
@@ -126,8 +135,8 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
     try {
       final file = await _picker.pickImage(
         source: ImageSource.gallery,
-        maxWidth: 1024,
-        imageQuality: 85,
+        maxWidth: 800,
+        imageQuality: 78,
       );
       if (file == null || !mounted) return;
       final bytes = await file.readAsBytes();
@@ -138,15 +147,36 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
           : '';
       const allowedExtensions = <String>['jpg', 'jpeg', 'png', 'webp'];
       if (!allowedExtensions.contains(extension)) {
-        _showErrorSnackBar('Format gambar harus JPG, JPEG, PNG, atau WEBP.');
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            const SnackBar(
+              content: Text('Format gambar harus JPG, JPEG, PNG, atau WEBP.'),
+              backgroundColor: AppColors.error,
+            ),
+          );
         return;
       }
       if (bytes.isEmpty) {
-        _showErrorSnackBar('File gambar kosong atau tidak valid.');
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            const SnackBar(
+              content: Text('File gambar kosong atau tidak valid.'),
+              backgroundColor: AppColors.error,
+            ),
+          );
         return;
       }
       if (bytes.length > _maxLocalImageBytes) {
-        _showErrorSnackBar('Ukuran gambar maksimal 1.5 MB.');
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            const SnackBar(
+              content: Text('Ukuran gambar maksimal 1.5 MB.'),
+              backgroundColor: AppColors.error,
+            ),
+          );
         return;
       }
 
@@ -157,19 +187,18 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
       });
     } catch (_) {
       if (!mounted) return;
-      _showErrorSnackBar('Gagal memilih gambar produk.');
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(
+            content: Text('Gagal memilih gambar produk.'),
+            backgroundColor: AppColors.error,
+          ),
+        );
     }
   }
 
-  void _showErrorSnackBar(String message) {
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(content: Text(message), backgroundColor: AppColors.error),
-      );
-  }
-
-  // FORM SUBMISSION (LOCAL STORAGE ONLY)
+  // FORM SUBMISSION
   Future<void> _submit() async {
     FocusScope.of(context).unfocus();
     if (!(_formKey.currentState?.validate() ?? false)) return;
@@ -246,8 +275,8 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
           content: Text(
             catalogViewModel.successMessage ??
                 (_isEditMode
-                    ? 'Produk katalog berhasil diperbarui.'
-                    : 'Produk manual berhasil ditambahkan.'),
+                    ? 'Produk berhasil diperbarui.'
+                    : 'Produk berhasil ditambahkan.'),
           ),
           backgroundColor: AppColors.success,
         ),
@@ -289,7 +318,10 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
               constraints: const BoxConstraints(maxWidth: 540),
               child: Consumer2<CatalogViewModel, CategoryViewModel>(
                 builder: (context, catalogViewModel, categoryViewModel, _) {
-                  final categories = _buildCategoryOptions(categoryViewModel);
+                  final categories = _buildCategoryOptions(
+                    catalogViewModel,
+                    categoryViewModel,
+                  );
 
                   return Card(
                     child: Padding(
@@ -318,9 +350,8 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
                             ),
                             const SizedBox(height: 14),
                             DropdownButtonFormField<String>(
-                              initialValue: categories.contains(
-                                _selectedCategoryName,
-                              )
+                              initialValue:
+                                  categories.contains(_selectedCategoryName)
                                   ? _selectedCategoryName
                                   : categories.first,
                               validator: (val) => (val == null || val.isEmpty)
@@ -566,7 +597,7 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
                     _clearExistingLocalImage = true;
                   });
                 },
-                icon: const Icon(Icons.close, size: 18),
+                icon: const Icon(Icons.delete_outline),
                 label: const Text('Hapus Gambar'),
               ),
           ],

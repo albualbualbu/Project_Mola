@@ -40,7 +40,7 @@ class ProductModel {
     return UserModel.resolveStorageUrl(imageUrl ?? image);
   }
 
-  // ELECTRONICS RELEVANCE FILTER
+  // ELECTRONICS PRODUCT FILTER
   static const List<String> _nonElectronicsProductKeywords = <String>[
     'weverse',
     'photocard',
@@ -57,14 +57,14 @@ class ProductModel {
   ];
 
   bool get isRelevantToElectronics {
-    final cat = category;
-    if (cat == null || !cat.isRelevantToElectronics) {
+    final currentCategory = category;
+    if (currentCategory == null || !currentCategory.isRelevantToElectronics) {
       return false;
     }
 
-    final text = '$name $slug'.toLowerCase();
+    final combined = '$name $slug ${description ?? ''}'.toLowerCase();
     for (final keyword in _nonElectronicsProductKeywords) {
-      if (text.contains(keyword)) {
+      if (combined.contains(keyword)) {
         return false;
       }
     }

@@ -74,6 +74,26 @@ class _ApiReferenceProductsScreenState
       );
   }
 
+  Future<void> _syncProduct(ProductModel supplierProduct) async {
+    final catalogViewModel = context.read<CatalogViewModel>();
+    final success = await catalogViewModel.syncImportedProduct(supplierProduct);
+    if (!mounted) return;
+
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(
+            success
+                ? (catalogViewModel.successMessage ?? 'Data produk diperbarui.')
+                : (catalogViewModel.errorMessage ??
+                      'Gagal memperbarui data produk.'),
+          ),
+          backgroundColor: success ? AppColors.success : AppColors.error,
+        ),
+      );
+  }
+
   @override
   Widget build(BuildContext context) {
     final isAdmin =
@@ -144,7 +164,7 @@ class _ApiReferenceProductsScreenState
                   : null,
             ),
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 12),
           Consumer<CategoryViewModel>(
             builder: (context, categoryViewModel, _) {
               final categories = categoryViewModel.electronicCategories;
@@ -251,10 +271,7 @@ class _ApiReferenceProductsScreenState
           return const Center(
             child: Padding(
               padding: EdgeInsets.all(24),
-              child: Text(
-                'Produk tidak ditemukan.',
-                textAlign: TextAlign.center,
-              ),
+              child: Text('Produk tidak ditemukan.'),
             ),
           );
         }
@@ -264,7 +281,7 @@ class _ApiReferenceProductsScreenState
           child: ListView.separated(
             padding: const EdgeInsets.all(16),
             itemCount: items.length,
-            separatorBuilder: (_, _) => const SizedBox(height: 12),
+            separatorBuilder: (_, _) => const SizedBox(height: 10),
             itemBuilder: (context, index) {
               final product = items[index];
               final alreadyAdded = catalogViewModel.containsApiProduct(
@@ -287,12 +304,11 @@ class _ApiReferenceProductsScreenState
                   child: Padding(
                     padding: const EdgeInsets.all(12),
                     child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.center,
                       children: [
                         ProductImageBox(
                           imageUrl: product.resolvedImageUrl,
-                          width: 64,
-                          height: 64,
+                          width: 60,
+                          height: 60,
                           borderRadius: 10,
                           iconSize: 28,
                         ),
@@ -301,15 +317,6 @@ class _ApiReferenceProductsScreenState
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text(
-                                product.category?.name ?? 'Elektronik',
-                                style: const TextStyle(
-                                  color: AppColors.textSecondary,
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                              const SizedBox(height: 4),
                               Text(
                                 product.name,
                                 maxLines: 2,
@@ -321,10 +328,10 @@ class _ApiReferenceProductsScreenState
                               ),
                               const SizedBox(height: 4),
                               Text(
+                                '${product.category?.name ?? 'Elektronik'} • '
                                 '${AppFormatters.formatRupiah(product.price)} • Stok: ${product.stock}',
                                 style: const TextStyle(
-                                  color: AppColors.primary,
-                                  fontWeight: FontWeight.w600,
+                                  color: AppColors.textSecondary,
                                   fontSize: 12,
                                 ),
                               ),
@@ -333,37 +340,35 @@ class _ApiReferenceProductsScreenState
                         ),
                         const SizedBox(width: 8),
                         if (alreadyAdded)
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 8,
-                            ),
-                            decoration: BoxDecoration(
-                              color: AppColors.success.withValues(alpha: 0.15),
-                              borderRadius: BorderRadius.circular(8),
-                              border: Border.all(
-                                color: AppColors.success.withValues(alpha: 0.5),
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(
+                                Icons.check_circle_outline_rounded,
+                                size: 16,
+                                color: AppColors.success,
                               ),
-                            ),
-                            child: const Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(
-                                  Icons.check_circle_outline,
-                                  size: 16,
+                              const SizedBox(width: 4),
+                              const Text(
+                                'Ditambahkan',
+                                style: TextStyle(
                                   color: AppColors.success,
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
                                 ),
-                                SizedBox(width: 4),
-                                Text(
-                                  'Ditambahkan',
-                                  style: TextStyle(
-                                    color: AppColors.success,
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w700,
-                                  ),
+                              ),
+                              IconButton(
+                                tooltip: 'Sinkronkan harga & stok',
+                                onPressed: catalogViewModel.isSubmitting
+                                    ? null
+                                    : () => _syncProduct(product),
+                                icon: const Icon(
+                                  Icons.sync_rounded,
+                                  size: 18,
+                                  color: AppColors.textSecondary,
                                 ),
-                              ],
-                            ),
+                              ),
+                            ],
                           )
                         else
                           ElevatedButton.icon(

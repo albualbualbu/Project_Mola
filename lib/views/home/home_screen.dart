@@ -11,6 +11,7 @@ import '../../widgets/error_banner.dart';
 import '../../widgets/product_card.dart';
 import '../auth/login_screen.dart';
 import '../manage_menu/api_reference_products_screen.dart';
+import '../manage_menu/manage_categories_screen.dart';
 import '../manage_menu/manage_products_screen.dart';
 import '../manage_menu/product_form_screen.dart';
 import '../menu/menu_catalog_screen.dart';
@@ -64,6 +65,36 @@ class _HomeScreenState extends State<HomeScreen> {
       categoryViewModel.fetchCategories(fetchAllPages: true),
       productViewModel.resetFilters(fetchAllPages: true),
     ]);
+  }
+
+  Future<void> _seedInitialProducts() async {
+    final productViewModel = context.read<ProductViewModel>();
+    final catalogViewModel = context.read<CatalogViewModel>();
+
+    if (productViewModel.electronicProducts.isEmpty) {
+      await productViewModel.resetFilters(fetchAllPages: true);
+    }
+    if (!mounted) return;
+
+    final count = await catalogViewModel.seedInitialProducts(
+      productViewModel.electronicProducts,
+    );
+    if (!mounted) return;
+
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(
+            count > 0
+                ? (catalogViewModel.successMessage ??
+                      '$count produk awal berhasil dimuat.')
+                : (catalogViewModel.errorMessage ??
+                      'Belum ada produk yang siap dimuat.'),
+          ),
+          backgroundColor: count > 0 ? AppColors.success : AppColors.error,
+        ),
+      );
   }
 
   Future<void> _openCatalog({
@@ -141,7 +172,13 @@ class _HomeScreenState extends State<HomeScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Row(children: [Text('PUJA ELEKTRONIK')]),
+        title: const Row(
+          children: [
+            Icon(Icons.memory_rounded, color: AppColors.primary, size: 23),
+            SizedBox(width: 9),
+            Text('PUJA ELEKTRONIK'),
+          ],
+        ),
         actions: [
           IconButton(
             tooltip: 'Daftar Produk',
@@ -206,39 +243,34 @@ class _HomeScreenState extends State<HomeScreen> {
                 child: Consumer2<AuthViewModel, CatalogViewModel>(
                   builder: (context, authViewModel, catalogViewModel, _) {
                     final user = authViewModel.currentUser;
-                            final isAdmin = user?.isStoreOwner ?? false;
+                    final isAdmin = user?.isStoreOwner ?? false;
 
-                            return Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                _buildGreetingBanner(textTheme, user?.name),
-                                const SizedBox(height: 16),
-                                _buildSearchBar(),
-                                const SizedBox(height: 16),
-                                if (isAdmin) ...[
-                                  _buildAdminManagementSection(
-                                    textTheme,
-                                    catalogViewModel.catalogProducts.length,
-                                    catalogViewModel
-                                        .availableCategoryNames
-                                        .length,
-                                  ),
-                                  const SizedBox(height: 16),
-                                ],
-                                _buildCategorySection(
-                                  textTheme,
-                                  catalogViewModel,
-                                ),
-                                const SizedBox(height: 20),
-                                _buildProductPreviewSection(
-                                  textTheme,
-                                  catalogViewModel,
-                                  isAdmin: isAdmin,
-                                ),
-                              ],
-                            );
-                          },
-                    ),
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        _buildGreetingBanner(textTheme, user?.name),
+                        const SizedBox(height: 16),
+                        _buildSearchBar(),
+                        const SizedBox(height: 16),
+                        if (isAdmin) ...[
+                          _buildAdminManagementSection(
+                            textTheme,
+                            catalogViewModel.catalogProducts.length,
+                            catalogViewModel.storeCategories.length,
+                          ),
+                          const SizedBox(height: 16),
+                        ],
+                        _buildCategorySection(textTheme, catalogViewModel),
+                        const SizedBox(height: 20),
+                        _buildProductPreviewSection(
+                          textTheme,
+                          catalogViewModel,
+                          isAdmin: isAdmin,
+                        ),
+                      ],
+                    );
+                  },
+                ),
               ),
             ),
           ),
@@ -385,11 +417,25 @@ class _HomeScreenState extends State<HomeScreen> {
                   onPressed: () async {
                     await Navigator.of(context).push(
                       MaterialPageRoute<void>(
+                        builder: (_) => const ManageCategoriesScreen(),
+                      ),
+                    );
+                  },
+                  icon: const Icon(Icons.category_outlined, size: 18),
+                  label: const Text('Kelola Kategori'),
+                ),
+                OutlinedButton.icon(
+                  onPressed: () async {
+                    await Navigator.of(context).push(
+                      MaterialPageRoute<void>(
                         builder: (_) => const ApiReferenceProductsScreen(),
                       ),
                     );
                   },
-                  icon: const Icon(Icons.store_mall_directory_outlined, size: 18),
+                  icon: const Icon(
+                    Icons.store_mall_directory_outlined,
+                    size: 18,
+                  ),
                   label: const Text('Katalog Supplier'),
                 ),
               ],
@@ -504,7 +550,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 children: [
                   Text(
                     isAdmin
-                        ? 'Belum ada produk di toko. Tambahkan produk baru untuk mulai menjual.'
+                        ? 'Belum ada produk di toko. Tambahkan produk baru atau muat koleksi awal untuk mulai menjual.'
                         : 'Belum ada produk yang tersedia saat ini.',
                     style: textTheme.bodyMedium?.copyWith(
                       color: AppColors.textSecondary,
@@ -512,16 +558,32 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                   if (isAdmin) ...[
                     const SizedBox(height: 12),
-                    ElevatedButton.icon(
-                      onPressed: () {
-                        Navigator.of(context).push(
-                          MaterialPageRoute<void>(
-                            builder: (_) => const ProductFormScreen(),
+                    Wrap(
+                      spacing: 10,
+                      runSpacing: 10,
+                      children: [
+                        ElevatedButton.icon(
+                          onPressed: catalogViewModel.isSubmitting
+                              ? null
+                              : _seedInitialProducts,
+                          icon: const Icon(
+                            Icons.auto_awesome_outlined,
+                            size: 18,
                           ),
-                        );
-                      },
-                      icon: const Icon(Icons.add_rounded, size: 18),
-                      label: const Text('Tambah Produk'),
+                          label: const Text('Muat Koleksi Awal'),
+                        ),
+                        OutlinedButton.icon(
+                          onPressed: () {
+                            Navigator.of(context).push(
+                              MaterialPageRoute<void>(
+                                builder: (_) => const ProductFormScreen(),
+                              ),
+                            );
+                          },
+                          icon: const Icon(Icons.add_rounded, size: 18),
+                          label: const Text('Tambah Produk'),
+                        ),
+                      ],
                     ),
                   ],
                 ],

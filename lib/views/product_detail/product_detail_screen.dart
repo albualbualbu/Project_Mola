@@ -5,9 +5,12 @@ import '../../core/constants/app_colors.dart';
 import '../../core/utils/formatters.dart';
 import '../../models/catalog_product_model.dart';
 import '../../models/product_model.dart';
+import '../../viewmodels/auth_viewmodel.dart';
+import '../../viewmodels/catalog_viewmodel.dart';
 import '../../viewmodels/product_viewmodel.dart';
 import '../../widgets/error_banner.dart';
 import '../../widgets/product_image_box.dart';
+import '../manage_menu/product_form_screen.dart';
 
 // PRODUCT DETAIL PAGE
 class ProductDetailScreen extends StatefulWidget {
@@ -44,24 +47,48 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
   @override
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
-    final localProduct = widget.catalogProduct;
+    final isAdmin =
+        context.watch<AuthViewModel>().currentUser?.isStoreOwner ?? false;
 
-    if (localProduct != null) {
+    if (widget.catalogProduct != null) {
+      final liveProduct =
+          context.watch<CatalogViewModel>().findById(
+            widget.catalogProduct!.id,
+          ) ??
+          widget.catalogProduct!;
+
       return Scaffold(
-        appBar: AppBar(title: const Text('Detail Produk')),
+        appBar: AppBar(
+          title: const Text('Detail Produk'),
+          actions: [
+            if (isAdmin)
+              IconButton(
+                tooltip: 'Edit Produk',
+                onPressed: () {
+                  Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) =>
+                          ProductFormScreen(catalogProduct: liveProduct),
+                    ),
+                  );
+                },
+                icon: const Icon(Icons.edit_outlined),
+              ),
+          ],
+        ),
         body: SafeArea(
           child: _buildContent(
             textTheme: textTheme,
-            name: localProduct.name,
-            categoryName: localProduct.categoryName,
-            price: localProduct.price,
-            stock: localProduct.stock,
-            sku: localProduct.sku,
-            weight: localProduct.weight,
-            isActive: localProduct.isActive,
-            description: localProduct.description,
-            imageUrl: localProduct.resolvedImageUrl,
-            imageBase64: localProduct.imageBase64,
+            name: liveProduct.name,
+            categoryName: liveProduct.categoryName,
+            price: liveProduct.price,
+            stock: liveProduct.stock,
+            sku: liveProduct.sku,
+            weight: liveProduct.weight,
+            isActive: liveProduct.isActive,
+            description: liveProduct.description,
+            imageUrl: liveProduct.resolvedImageUrl,
+            imageBase64: liveProduct.imageBase64,
           ),
         ),
       );
@@ -156,10 +183,10 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
     final inStock = stock > 0;
 
     return SingleChildScrollView(
-      padding: const EdgeInsets.all(24),
+      padding: const EdgeInsets.all(20),
       child: Center(
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 600),
+          constraints: const BoxConstraints(maxWidth: 680),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -168,53 +195,39 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
                 child: ProductImageBox(
                   imageUrl: imageUrl,
                   imageBase64: imageBase64,
-                  borderRadius: 10,
+                  borderRadius: 12,
                   iconSize: 64,
+                ),
+              ),
+              const SizedBox(height: 20),
+              if (categoryName != null && categoryName.isNotEmpty)
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: Chip(label: Text(categoryName)),
+                ),
+              const SizedBox(height: 8),
+              Text(
+                name,
+                style: textTheme.headlineSmall?.copyWith(
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.white,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                AppFormatters.formatRupiah(price),
+                style: textTheme.titleLarge?.copyWith(
+                  fontWeight: FontWeight.w800,
+                  color: AppColors.primary,
                 ),
               ),
               const SizedBox(height: 16),
               Card(
                 child: Padding(
-                  padding: const EdgeInsets.all(20),
+                  padding: const EdgeInsets.all(16),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      if (categoryName != null && categoryName.isNotEmpty) ...[
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 4,
-                          ),
-                          decoration: BoxDecoration(
-                            color: AppColors.secondary,
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          child: Text(
-                            categoryName,
-                            style: textTheme.labelMedium?.copyWith(
-                              color: AppColors.primary,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: 12),
-                      ],
-                      Text(
-                        name,
-                        style: textTheme.headlineSmall?.copyWith(
-                          fontWeight: FontWeight.w800,
-                          color: AppColors.white,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        AppFormatters.formatRupiah(price),
-                        style: textTheme.titleLarge?.copyWith(
-                          fontWeight: FontWeight.w800,
-                          color: AppColors.primary,
-                        ),
-                      ),
-                      const Divider(height: 24, color: AppColors.border),
                       _DetailRow(
                         label: 'Ketersediaan',
                         value: inStock ? 'Tersedia ($stock)' : 'Stok habis',
@@ -223,29 +236,40 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
                             : AppColors.error,
                       ),
                       if (sku != null) ...[
-                        const SizedBox(height: 8),
+                        const Divider(height: 20),
                         _DetailRow(label: 'SKU', value: sku),
                       ],
                       if (weight != null) ...[
-                        const SizedBox(height: 8),
+                        const Divider(height: 20),
                         _DetailRow(label: 'Berat', value: '$weight'),
                       ],
-                      const SizedBox(height: 8),
+                      const Divider(height: 20),
                       _DetailRow(
                         label: 'Status',
                         value: isActive ? 'Aktif' : 'Nonaktif',
                       ),
-                      const Divider(height: 24, color: AppColors.border),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 16),
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
                       Text(
-                        'Deskripsi',
-                        style: textTheme.titleMedium?.copyWith(
+                        'Deskripsi Produk',
+                        style: textTheme.titleSmall?.copyWith(
                           fontWeight: FontWeight.w700,
                           color: AppColors.white,
                         ),
                       ),
-                      const SizedBox(height: 6),
+                      const SizedBox(height: 8),
                       Text(
-                        description ?? 'Belum ada deskripsi untuk produk ini.',
+                        description ??
+                            'Belum ada deskripsi untuk produk ini.',
                         style: textTheme.bodyMedium?.copyWith(
                           color: AppColors.textSecondary,
                           height: 1.5,
@@ -279,7 +303,7 @@ class _DetailRow extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         SizedBox(
-          width: 112,
+          width: 118,
           child: Text(
             label,
             style: textTheme.bodySmall?.copyWith(
@@ -291,7 +315,7 @@ class _DetailRow extends StatelessWidget {
           child: Text(
             value,
             style: textTheme.bodyMedium?.copyWith(
-              color: valueColor ?? AppColors.dark,
+              color: valueColor ?? AppColors.white,
               fontWeight: FontWeight.w600,
             ),
           ),
