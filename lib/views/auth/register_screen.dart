@@ -89,7 +89,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                               crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
                                 Text(
-                                  'Buat Akun PUJA ELEKTRONIK',
+                                  'Buat Akun',
                                   style: textTheme.titleLarge?.copyWith(
                                     fontWeight: FontWeight.w700,
                                     color: AppColors.white,
@@ -97,7 +97,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                                 ),
                                 const SizedBox(height: 4),
                                 Text(
-                                  'Lengkapi data berikut untuk mendaftar sebagai pengguna.',
+                                  'Isi data di bawah ini untuk membuat akun baru.',
                                   style: textTheme.bodySmall?.copyWith(
                                     color: AppColors.textSecondary,
                                   ),

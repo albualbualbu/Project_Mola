@@ -619,7 +619,7 @@ void main() {
       await tester.tap(find.byTooltip('Profil'));
       await tester.pumpAndSettle();
 
-      expect(find.text('Profil Saya'), findsOneWidget);
+      expect(find.widgetWithText(AppBar, 'Profil'), findsOneWidget);
       expect(find.text('Budi Lengkap'), findsOneWidget);
       expect(find.text('1998-05-20'), findsOneWidget);
       expect(find.text('Jl. Diponegoro No. 20'), findsOneWidget);

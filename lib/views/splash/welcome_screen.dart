@@ -23,22 +23,20 @@ class WelcomeScreen extends StatelessWidget {
                   Container(
                     padding: const EdgeInsets.all(24),
                     decoration: BoxDecoration(
-                      color: AppColors.secondary,
+                      color: AppColors.cream,
                       borderRadius: BorderRadius.circular(10),
                     ),
                     child: Column(
                       children: [
-                        Container(
-                          width: 68,
-                          height: 68,
-                          decoration: BoxDecoration(
-                            color: AppColors.primary,
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                          child: const Icon(
-                            Icons.devices_other_rounded,
-                            color: AppColors.white,
-                            size: 36,
+                        SizedBox(
+                          width: MediaQuery.sizeOf(context).width * 0.72,
+                          child: AspectRatio(
+                            aspectRatio: 3,
+                            child: Image.asset(
+                              'assets/branding/logo_puja.png',
+                              fit: BoxFit.contain,
+                              semanticLabel: 'Logo PUJA ELEKTRONIK',
+                            ),
                           ),
                         ),
                         const SizedBox(height: 16),
