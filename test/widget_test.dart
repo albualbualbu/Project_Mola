@@ -7,16 +7,24 @@ import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:warung_puja/core/constants/admin_config.dart';
 import 'package:warung_puja/core/network/api_client.dart';
 import 'package:warung_puja/core/network/api_exception.dart';
 import 'package:warung_puja/core/storage/token_storage.dart';
 import 'package:warung_puja/main.dart';
+import 'package:warung_puja/models/catalog_product_model.dart';
+import 'package:warung_puja/models/category_model.dart';
+import 'package:warung_puja/models/product_model.dart';
 import 'package:warung_puja/models/user_model.dart';
 import 'package:warung_puja/repositories/auth_repository.dart';
 import 'package:warung_puja/repositories/category_repository.dart';
 import 'package:warung_puja/repositories/product_repository.dart';
 import 'package:warung_puja/repositories/profile_repository.dart';
+import 'package:warung_puja/services/local_catalog_service.dart';
+import 'package:warung_puja/viewmodels/catalog_viewmodel.dart';
 import 'package:warung_puja/viewmodels/profile_viewmodel.dart';
+import 'package:warung_puja/views/manage_menu/api_reference_products_screen.dart';
 import 'package:warung_puja/views/manage_menu/manage_products_screen.dart';
 import 'package:warung_puja/views/manage_menu/product_form_screen.dart';
 import 'package:warung_puja/views/profile/profile_screen.dart';
@@ -118,6 +126,7 @@ Map<String, dynamic> _emptyListPayload(String message) {
 PujaElektronikApp _buildTestApp({
   required TokenStorage tokenStorage,
   required _FakeHttpClientAdapter adapter,
+  LocalCatalogService? localCatalogService,
 }) {
   final dio = Dio(BaseOptions(baseUrl: 'https://mola.forloop.my.id/api'));
   dio.httpClientAdapter = adapter;
@@ -130,6 +139,7 @@ PujaElektronikApp _buildTestApp({
     profileRepository: ProfileRepository(apiClient: apiClient),
     categoryRepository: CategoryRepository(apiClient: apiClient),
     productRepository: ProductRepository(apiClient: apiClient),
+    localCatalogService: localCatalogService ?? LocalCatalogService(),
   );
 }
 
@@ -138,21 +148,25 @@ void main() {
     GoogleFonts.config.allowRuntimeFetching = false;
   });
 
+  setUp(() {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+  });
+
   test('UserModel.fromProfileData mem-parsing data.user + data.profile & URL avatar',
       () {
     final user = UserModel.fromProfileData(
       userJson: <String, dynamic>{
         'id': 26,
-        'name': 'Budi',
-        'email': 'budi@example.com',
+        'name': 'Admin Puja',
+        'email': AdminConfig.adminEmail,
         'phone': '081234567890',
-        'role': 'admin',
+        'role': 'customer',
         'is_active': true,
       },
       profileJson: <String, dynamic>{
         'id': 20,
         'user_id': 26,
-        'full_name': 'Budi Santoso',
+        'full_name': 'Admin Puja Elektronik',
         'gender': 'male',
         'birth_date': '1998-05-20T00:00:00.000000Z',
         'avatar': 'avatars/foto.png',
@@ -163,9 +177,10 @@ void main() {
       },
     );
 
+    expect(user.isPujaAdmin, isTrue);
     expect(user.isStoreOwner, isTrue);
-    expect(user.roleDisplayLabel, 'Pemilik Toko');
-    expect(user.fullName, 'Budi Santoso');
+    expect(user.roleDisplayLabel, 'Admin');
+    expect(user.fullName, 'Admin Puja Elektronik');
     expect(user.gender, 'male');
     expect(user.birthDate, '1998-05-20');
     expect(user.address, 'Jl. Kartini No. 15');
@@ -235,8 +250,8 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Halo, Budi Santoso!'), findsOneWidget);
-    expect(find.text('PEMBELI'), findsOneWidget);
-    expect(find.text('Menu Pengelolaan Pemilik Toko'), findsNothing);
+    expect(find.text('PEMBELI'), findsNothing);
+    expect(find.text('Dashboard'), findsNothing);
   });
 
   testWidgets('Splash dengan token ditolak (401) menghapus token dan ke Login',
@@ -392,7 +407,7 @@ void main() {
     );
 
     // Logout via AppBar button
-    await tester.tap(find.byTooltip('Logout'));
+    await tester.tap(find.byTooltip('Keluar'));
     await tester.pumpAndSettle();
 
     await tester.tap(find.text('Logout'));
@@ -539,11 +554,11 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    // Masuk ke halaman Profil Saya dari AppBar Home
-    await tester.tap(find.byTooltip('Profil Saya'));
+    // Masuk ke halaman Profil dari AppBar Home
+    await tester.tap(find.byTooltip('Profil'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Profil Saya'), findsOneWidget);
+    expect(find.text('Profil'), findsWidgets);
     expect(find.text('Budi Lengkap'), findsOneWidget);
     expect(find.text('1998-05-20'), findsOneWidget);
     expect(find.text('Jl. Diponegoro No. 20'), findsOneWidget);
@@ -575,7 +590,7 @@ void main() {
     });
 
     // Setelah PUT /profile, UI diperbarui dari GET /profile
-    expect(find.text('Profil Saya'), findsOneWidget);
+    expect(find.text('Profil'), findsWidgets);
     expect(find.text('Budi Baru'), findsWidgets);
     expect(find.text('Jl. Kartini No. 10'), findsOneWidget);
 
@@ -802,62 +817,110 @@ void main() {
     );
   });
 
+  test(
+      'Filter kategori dan produk elektronik API menolak Cakes, Photocard, Fashion, dan non-elektronik',
+      () {
+    const elektronikCat = CategoryModel(
+      id: 1,
+      name: 'Elektronik',
+      slug: 'elektronik',
+      description: 'Smartphone, laptop, dan gadget.',
+    );
+    const aksesorisTechCat = CategoryModel(
+      id: 4,
+      name: 'Aksesoris',
+      slug: 'aksesoris',
+      description: 'Aksesoris komputer dan perangkat mobile.',
+    );
+    const cakesCat = CategoryModel(
+      id: 7,
+      name: 'Cakes',
+      slug: 'rte-cakes',
+      description: 'Dessert kue kuean',
+    );
+    const photocardCat = CategoryModel(
+      id: 15,
+      name: 'Photocard',
+      slug: 'photocard',
+      description: 'Kartu Foto',
+    );
+
+    expect(elektronikCat.isRelevantToElectronics, isTrue);
+    expect(aksesorisTechCat.isRelevantToElectronics, isTrue);
+    expect(cakesCat.isRelevantToElectronics, isFalse);
+    expect(photocardCat.isRelevantToElectronics, isFalse);
+
+    const laptop = ProductModel(
+      id: 1,
+      category: elektronikCat,
+      name: 'Laptop Asus Vivobook 14',
+      slug: 'laptop-asus-vivobook-14',
+      price: 7500000,
+      stock: 10,
+    );
+    const weverseInElektronik = ProductModel(
+      id: 34,
+      category: elektronikCat,
+      name: 'Langganan Weverse BTS',
+      slug: 'langganan-weverse-bts',
+      price: 1000000,
+      stock: 5,
+    );
+    const misclassifiedPhotocard = ProductModel(
+      id: 48,
+      category: photocardCat,
+      name: 'Berbagai produk elektronik, smartphone, laptop',
+      slug: 'produk-photocard',
+      price: 20000,
+      stock: 2,
+    );
+
+    expect(laptop.isRelevantToElectronics, isTrue);
+    expect(weverseInElektronik.isRelevantToElectronics, isFalse);
+    expect(misclassifiedPhotocard.isRelevantToElectronics, isFalse);
+  });
+
   testWidgets(
-      'Katalog Elektronik: sembunyikan kategori non-elektronik, pencarian, filter, pagination, dan detail',
+      'Pembeli hanya melihat katalog mandiri Puja Elektronik beserta pencarian, filter kategori, dan detail',
       (tester) async {
     final tokenStorage = _InMemoryTokenStorage();
     await tokenStorage.saveToken('14|validtoken');
 
-    final laptop = <String, dynamic>{
-      'id': 1,
-      'category': <String, dynamic>{
-        'id': 1,
-        'name': 'Elektronik',
-        'slug': 'elektronik',
-      },
-      'name': 'Laptop Asus Vivobook 14',
-      'slug': 'laptop-asus-vivobook-14',
-      'sku': 'SKU-0001',
-      'description': 'Laptop untuk kerja dan kuliah.',
-      'price': '7500000.00',
-      'stock': 12,
-      'weight': '1450.00',
-      'image': 'products/laptop.svg',
-      'image_url': 'https://mola.forloop.my.id/storage/products/laptop.svg',
-      'is_active': true,
-    };
-    final kemeja = <String, dynamic>{
-      'id': 6,
-      'category': <String, dynamic>{
-        'id': 2,
-        'name': 'Fashion',
-        'slug': 'fashion',
-      },
-      'name': 'Kemeja Pria Casual',
-      'slug': 'kemeja-pria-casual',
-      'sku': 'SKU-0006',
-      'description': 'Bukan produk elektronik.',
-      'price': '175000.00',
-      'stock': 35,
-      'weight': '300.00',
-      'is_active': true,
-    };
-    final mouse = <String, dynamic>{
-      'id': 16,
-      'category': <String, dynamic>{
-        'id': 4,
-        'name': 'Aksesoris',
-        'slug': 'aksesoris',
-      },
-      'name': 'Wireless Mouse',
-      'slug': 'wireless-mouse',
-      'sku': 'SKU-0016',
-      'description': 'Mouse wireless hemat daya.',
-      'price': '125000.00',
-      'stock': 45,
-      'weight': '120.00',
-      'is_active': true,
-    };
+    final localService = LocalCatalogService();
+    await localService.saveProducts(<CatalogProductModel>[
+      const CatalogProductModel(
+        id: 'api_1',
+        sourceType: CatalogProductSource.apiImport,
+        apiProductId: 1,
+        categoryId: 1,
+        categoryName: 'Elektronik',
+        name: 'Laptop Asus Vivobook 14',
+        slug: 'laptop-asus-vivobook-14',
+        sku: 'SKU-0001',
+        description: 'Laptop untuk kerja dan kuliah.',
+        price: 7500000,
+        stock: 12,
+        imageUrl: 'https://mola.forloop.my.id/storage/products/laptop.svg',
+        createdAt: '2026-12-16T00:00:00Z',
+        updatedAt: '2026-12-16T00:00:00Z',
+      ),
+      const CatalogProductModel(
+        id: 'api_16',
+        sourceType: CatalogProductSource.apiImport,
+        apiProductId: 16,
+        categoryId: 4,
+        categoryName: 'Aksesoris',
+        name: 'Wireless Mouse',
+        slug: 'wireless-mouse',
+        sku: 'SKU-0016',
+        description: 'Mouse wireless hemat daya.',
+        price: 125000,
+        stock: 45,
+        imageUrl: 'https://mola.forloop.my.id/storage/products/mouse.svg',
+        createdAt: '2026-12-16T00:00:00Z',
+        updatedAt: '2026-12-16T00:00:00Z',
+      ),
+    ]);
 
     final adapter = _FakeHttpClientAdapter((options) {
       if (options.path == '/profile') {
@@ -875,127 +938,73 @@ void main() {
         });
       }
       if (options.path == '/categories') {
+        return _jsonResponse(_emptyListPayload('OK'));
+      }
+      if (options.path == '/products') {
         return _jsonResponse(<String, dynamic>{
           'success': true,
           'data': <dynamic>[
             <String, dynamic>{
-              'id': 1,
-              'name': 'Elektronik',
-              'slug': 'elektronik',
-              'description': 'Produk elektronik dan laptop.',
+              'id': 6,
+              'category': <String, dynamic>{
+                'id': 2,
+                'name': 'Fashion',
+                'slug': 'fashion',
+              },
+              'name': 'Kemeja Pria Casual',
+              'slug': 'kemeja-pria-casual',
+              'price': '175000.00',
+              'stock': 35,
               'is_active': true,
             },
             <String, dynamic>{
-              'id': 2,
-              'name': 'Fashion',
-              'slug': 'fashion',
-              'description': 'Pakaian dan tas.',
-              'is_active': true,
-            },
-            <String, dynamic>{
-              'id': 4,
-              'name': 'Aksesoris',
-              'slug': 'aksesoris',
-              'description': 'Aksesoris komputer dan perangkat mobile.',
+              'id': 45,
+              'category': <String, dynamic>{
+                'id': 7,
+                'name': 'Cakes',
+                'slug': 'rte-cakes',
+              },
+              'name': 'Itik Rizz Cake',
+              'slug': 'itik-rizz-cake',
+              'price': '19970.00',
+              'stock': 13,
               'is_active': true,
             },
           ],
           'pagination': <String, dynamic>{
             'current_page': 1,
             'per_page': 10,
-            'total': 3,
+            'total': 2,
             'last_page': 1,
           },
-        });
-      }
-      if (options.path == '/products') {
-        final page = options.queryParameters['page'] ?? 1;
-        if (page == 2) {
-          return _jsonResponse(<String, dynamic>{
-            'success': true,
-            'data': <dynamic>[mouse],
-            'pagination': <String, dynamic>{
-              'current_page': 2,
-              'per_page': 2,
-              'total': 3,
-              'last_page': 2,
-            },
-          });
-        }
-        return _jsonResponse(<String, dynamic>{
-          'success': true,
-          'data': <dynamic>[laptop, kemeja],
-          'pagination': <String, dynamic>{
-            'current_page': 1,
-            'per_page': 2,
-            'total': 3,
-            'last_page': 2,
-          },
-        });
-      }
-      if (options.path == '/products/search') {
-        expect(options.queryParameters['keyword'], 'laptop');
-        return _jsonResponse(<String, dynamic>{
-          'success': true,
-          'keyword': 'laptop',
-          'data': <dynamic>[laptop],
-          'pagination': <String, dynamic>{
-            'current_page': 1,
-            'per_page': 10,
-            'total': 1,
-            'last_page': 1,
-          },
-        });
-      }
-      if (options.path == '/products/category/4') {
-        return _jsonResponse(<String, dynamic>{
-          'success': true,
-          'data': <dynamic>[mouse],
-          'pagination': <String, dynamic>{
-            'current_page': 1,
-            'per_page': 10,
-            'total': 1,
-            'last_page': 1,
-          },
-        });
-      }
-      if (options.path == '/products/16') {
-        return _jsonResponse(<String, dynamic>{
-          'success': true,
-          'data': mouse,
         });
       }
       return _jsonResponse(<String, dynamic>{'success': false}, statusCode: 404);
     });
 
     await tester.pumpWidget(
-      _buildTestApp(tokenStorage: tokenStorage, adapter: adapter),
+      _buildTestApp(
+        tokenStorage: tokenStorage,
+        adapter: adapter,
+        localCatalogService: localService,
+      ),
     );
     await tester.pumpAndSettle();
 
-    // Kategori Fashion tidak tampil di Home maupun Katalog
-    expect(find.text('Elektronik'), findsWidgets);
-    expect(find.text('Fashion'), findsNothing);
-    expect(find.text('Kemeja Pria Casual'), findsNothing);
-
-    // Buka Katalog Produk dari AppBar
-    await tester.tap(find.byTooltip('Katalog Produk'));
-    await tester.pumpAndSettle();
-
-    expect(find.text('Katalog Produk'), findsOneWidget);
+    // Produk API non-katalog (Kemeja, Cake) tidak muncul di beranda
     expect(find.text('Laptop Asus Vivobook 14'), findsOneWidget);
     expect(find.text('Kemeja Pria Casual'), findsNothing);
-    expect(find.widgetWithText(ChoiceChip, 'Fashion'), findsNothing);
+    expect(find.text('Itik Rizz Cake'), findsNothing);
 
-    // Uji Pagination ("Muat Lebih Banyak")
-    await tester.ensureVisible(find.text('Muat Lebih Banyak'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Muat Lebih Banyak'));
+    // Buka Daftar Produk dari AppBar
+    await tester.tap(find.byTooltip('Daftar Produk'));
     await tester.pumpAndSettle();
 
+    expect(find.text('Daftar Produk'), findsOneWidget);
+    expect(find.text('Laptop Asus Vivobook 14'), findsOneWidget);
     expect(find.text('Wireless Mouse'), findsOneWidget);
 
-    // Uji Pencarian (/products/search?keyword=laptop)
+    // Uji Pencarian lokal katalog
     await tester.enterText(find.byType(TextField).first, 'laptop');
     await tester.tap(find.text('Cari'));
     await tester.pumpAndSettle();
@@ -1003,7 +1012,7 @@ void main() {
     expect(find.text('Laptop Asus Vivobook 14'), findsOneWidget);
     expect(find.text('Wireless Mouse'), findsNothing);
 
-    // Bersihkan pencarian lalu Filter Kategori Aksesoris (/products/category/4)
+    // Bersihkan pencarian lalu Filter Kategori Aksesoris
     await tester.tap(find.byTooltip('Bersihkan pencarian'));
     await tester.pumpAndSettle();
 
@@ -1013,7 +1022,7 @@ void main() {
     expect(find.text('Wireless Mouse'), findsOneWidget);
     expect(find.text('Rp 125.000'), findsOneWidget);
 
-    // Buka Detail Produk (/products/16)
+    // Buka Detail Produk
     await tester.tap(find.text('Wireless Mouse'));
     await tester.pumpAndSettle();
 
@@ -1022,104 +1031,98 @@ void main() {
     expect(find.text('SKU-0016'), findsOneWidget);
   });
 
-  testWidgets('Pemilik Toko (role admin) dapat melakukan CRUD Produk dan Kategori',
+  testWidgets(
+      'Admin khusus Puja Elektronik (role API customer) dapat memilih produk API, menambah manual, edit, dan hapus tanpa mutasi API dosen',
       (tester) async {
     final tokenStorage = _InMemoryTokenStorage();
-    await tokenStorage.saveToken('1|admintoken');
-
-    final categories = <Map<String, dynamic>>[
-      <String, dynamic>{
-        'id': 1,
-        'name': 'Elektronik',
-        'slug': 'elektronik',
-        'is_active': true,
-      },
-    ];
-    final products = <Map<String, dynamic>>[];
+    await tokenStorage.saveToken('69|pujaadmintoken');
 
     final adapter = _FakeHttpClientAdapter((options) {
+      // Pastikan TIDAK ADA mutasi POST/PUT/DELETE ke endpoint /products atau /categories API dosen
+      if ((options.path.startsWith('/products') ||
+              options.path.startsWith('/categories')) &&
+          options.method != 'GET') {
+        fail('Mutasi API dosen tidak boleh dipanggil: ${options.method} ${options.path}');
+      }
+
       if (options.path == '/profile') {
         return _jsonResponse(<String, dynamic>{
           'success': true,
           'data': <String, dynamic>{
             'user': <String, dynamic>{
-              'id': 1,
-              'name': 'Puja Owner',
-              'email': 'owner@pujaelektronik.id',
-              'role': 'admin',
+              'id': 69,
+              'name': 'Admin Puja Elektronik',
+              'email': AdminConfig.adminEmail,
+              'role': 'customer',
             },
             'profile': null,
           },
         });
       }
-      if (options.path == '/categories' && options.method == 'GET') {
+      if (options.path == '/categories') {
         return _jsonResponse(<String, dynamic>{
           'success': true,
-          'data': categories,
+          'data': <dynamic>[
+            <String, dynamic>{
+              'id': 1,
+              'name': 'Elektronik',
+              'slug': 'elektronik',
+              'description': 'Smartphone, komputer, laptop.',
+              'is_active': true,
+            },
+            <String, dynamic>{
+              'id': 7,
+              'name': 'Cakes',
+              'slug': 'rte-cakes',
+              'description': 'Dessert kue kuean',
+              'is_active': true,
+            },
+          ],
           'pagination': <String, dynamic>{
             'current_page': 1,
             'per_page': 10,
-            'total': categories.length,
+            'total': 2,
             'last_page': 1,
           },
         });
       }
-      if (options.path == '/categories' && options.method == 'POST') {
-        final body = options.data as Map<String, dynamic>;
-        categories.add(<String, dynamic>{
-          'id': 2,
-          'name': body['name'],
-          'slug': body['slug'],
-          'is_active': body['is_active'],
-        });
+      if (options.path == '/products') {
         return _jsonResponse(<String, dynamic>{
           'success': true,
-          'message': 'Kategori berhasil dibuat.',
-        });
-      }
-      if (options.path == '/products' && options.method == 'GET') {
-        return _jsonResponse(<String, dynamic>{
-          'success': true,
-          'data': products,
+          'data': <dynamic>[
+            <String, dynamic>{
+              'id': 1,
+              'category': <String, dynamic>{
+                'id': 1,
+                'name': 'Elektronik',
+                'slug': 'elektronik',
+              },
+              'name': 'Smart TV 43 Inch',
+              'slug': 'smart-tv-43-inch',
+              'price': '4200000.00',
+              'stock': 8,
+              'is_active': true,
+            },
+            <String, dynamic>{
+              'id': 45,
+              'category': <String, dynamic>{
+                'id': 7,
+                'name': 'Cakes',
+                'slug': 'rte-cakes',
+              },
+              'name': 'Itik Rizz Cake',
+              'slug': 'itik-rizz-cake',
+              'price': '19970.00',
+              'stock': 13,
+              'is_active': true,
+            },
+          ],
           'pagination': <String, dynamic>{
             'current_page': 1,
             'per_page': 10,
-            'total': products.length,
+            'total': 2,
             'last_page': 1,
           },
-        });
-      }
-      if (options.path == '/products' && options.method == 'POST') {
-        final body = options.data as Map<String, dynamic>;
-        products.add(<String, dynamic>{
-          'id': 10,
-          'category': categories.first,
-          'name': body['name'],
-          'slug': body['slug'],
-          'price': '${body['price']}.00',
-          'stock': body['stock'],
-          'is_active': body['is_active'],
-        });
-        return _jsonResponse(<String, dynamic>{
-          'success': true,
-          'message': 'Produk berhasil ditambahkan.',
-        });
-      }
-      if (options.path == '/products/10' && options.method == 'PUT') {
-        final body = options.data as Map<String, dynamic>;
-        products[0]['name'] = body['name'];
-        products[0]['price'] = '${body['price']}.00';
-        products[0]['stock'] = body['stock'];
-        return _jsonResponse(<String, dynamic>{
-          'success': true,
-          'message': 'Produk berhasil diperbarui.',
-        });
-      }
-      if (options.path == '/products/10' && options.method == 'DELETE') {
-        products.removeWhere((p) => p['id'] == 10);
-        return _jsonResponse(<String, dynamic>{
-          'success': true,
-          'message': 'Produk berhasil dihapus.',
         });
       }
       return _jsonResponse(<String, dynamic>{'success': false}, statusCode: 404);
@@ -1130,59 +1133,66 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('PEMILIK TOKO'), findsOneWidget);
-    expect(find.text('Menu Pengelolaan Pemilik Toko'), findsOneWidget);
+    expect(find.text('ADMIN'), findsNothing);
+    expect(find.text('Dashboard'), findsOneWidget);
 
-    // Kelola Kategori -> Tambah Kategori
-    await tester.tap(find.text('Kelola Kategori'));
-    await tester.pumpAndSettle();
-
-    await tester.tap(find.text('Tambah Kategori'));
-    await tester.pumpAndSettle();
-
-    final catFields = find.byType(TextFormField);
-    await tester.enterText(catFields.at(0), 'Audio & Speaker');
-    await tester.ensureVisible(
-      find.widgetWithText(ElevatedButton, 'Tambah Kategori'),
+    expect(
+      find.text(
+        'Belum ada produk di toko. Tambahkan produk baru untuk mulai menjual.',
+      ),
+      findsOneWidget,
     );
-    await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(ElevatedButton, 'Tambah Kategori'));
+
+    // 1. Pilih produk elektronik dari Katalog Supplier
+    await tester.tap(find.text('Katalog Supplier'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Audio & Speaker'), findsOneWidget);
+    expect(find.text('Smart TV 43 Inch'), findsOneWidget);
+    expect(find.text('Itik Rizz Cake'), findsNothing);
 
-    // Kembali ke Home -> Kelola Produk -> Tambah, Edit, dan Hapus Produk
+    await tester.tap(find.text('Tambah'));
+    await tester.pumpAndSettle();
+
+    // Anti-duplikasi: tombol berubah menjadi 'Ditambahkan'
+    expect(find.text('Ditambahkan'), findsOneWidget);
+
+    // Kembali ke Home -> Kelola Produk
     await tester.pageBack();
     await tester.pumpAndSettle();
 
     await tester.tap(find.text('Kelola Produk'));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('Tambah Produk'));
+    expect(find.text('Smart TV 43 Inch'), findsOneWidget);
+
+    // 2. Tambah Produk secara lokal
+    await tester.tap(find.text('Tambah Produk').last);
     await tester.pumpAndSettle();
 
     final prodFields = find.byType(TextFormField);
-    await tester.enterText(prodFields.at(0), 'Speaker Bluetooth');
-    await tester.enterText(prodFields.at(3), '250000');
-    await tester.enterText(prodFields.at(4), '10');
+    // Field 0: URL Gambar, 1: Nama Produk, 2: Slug, 3: SKU, 4: Harga, 5: Stok
+    await tester.enterText(prodFields.at(1), 'Speaker Bluetooth');
+    await tester.enterText(prodFields.at(4), '250000');
+    await tester.enterText(prodFields.at(5), '10');
 
     await tester.ensureVisible(
-      find.widgetWithText(ElevatedButton, 'Tambah Produk'),
+      find.widgetWithText(ElevatedButton, 'Simpan Produk'),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(ElevatedButton, 'Tambah Produk'));
+    await tester.tap(find.widgetWithText(ElevatedButton, 'Simpan Produk'));
     await tester.pumpAndSettle();
 
     expect(find.text('Speaker Bluetooth'), findsOneWidget);
 
-    // Edit Produk
-    await tester.tap(find.byTooltip('Edit Produk'));
+    // 3. Edit Produk Manual secara lokal
+    await tester.tap(find.byTooltip('Edit Produk').first);
     await tester.pumpAndSettle();
     final editFields = find.byType(TextFormField);
-    await tester.enterText(editFields.at(0), 'Speaker Bluetooth Pro');
-    await tester.drag(
-      find.byType(SingleChildScrollView),
-      const Offset(0, -900),
+    await tester.enterText(editFields.at(1), 'Speaker Bluetooth Pro');
+    FocusManager.instance.primaryFocus?.unfocus();
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(
+      find.widgetWithText(ElevatedButton, 'Simpan Perubahan'),
     );
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(ElevatedButton, 'Simpan Perubahan'));
@@ -1190,8 +1200,8 @@ void main() {
 
     expect(find.text('Speaker Bluetooth Pro'), findsOneWidget);
 
-    // Hapus Produk
-    await tester.tap(find.byTooltip('Hapus Produk'));
+    // 4. Hapus Produk dengan konfirmasi secara lokal
+    await tester.tap(find.byTooltip('Hapus Produk').first);
     await tester.pumpAndSettle();
     await tester.tap(find.text('Hapus'));
     await tester.pumpAndSettle();
@@ -1240,7 +1250,7 @@ void main() {
     expect(offline.isNetworkError, isTrue);
   });
 
-  testWidgets('Pelanggan ditolak saat membuka halaman pengelolaan Pemilik Toko',
+  testWidgets('Pelanggan ditolak saat membuka halaman pengelolaan Admin Puja Elektronik',
       (tester) async {
     final tokenStorage = _InMemoryTokenStorage();
     await tokenStorage.saveToken('14|custtoken');
@@ -1282,7 +1292,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(
-      find.text('Akses ditolak. Fitur ini hanya tersedia untuk Pemilik Toko.'),
+      find.text('Akses ditolak. Halaman ini hanya dapat diakses Admin.'),
       findsOneWidget,
     );
 
@@ -1292,7 +1302,19 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(
-      find.text('Akses ditolak. Fitur ini hanya tersedia untuk Pemilik Toko.'),
+      find.text('Akses ditolak. Halaman ini hanya dapat diakses Admin.'),
+      findsOneWidget,
+    );
+
+    navigator.push(
+      MaterialPageRoute<void>(
+        builder: (_) => const ApiReferenceProductsScreen(),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      find.text('Akses ditolak. Halaman ini hanya dapat diakses Admin.'),
       findsOneWidget,
     );
   });
@@ -1362,12 +1384,18 @@ void main() {
     expect(find.byType(CachedNetworkImage), findsOneWidget);
   });
 
-  test('UserModel.roleDisplayLabel memetakan admin -> Pemilik Toko dan customer -> Pembeli',
+  test('UserModel.roleDisplayLabel memetakan admin khusus Puja Elektronik vs user biasa',
       () {
-    const adminUser = UserModel(
+    const pujaAdminUser = UserModel(
+      id: 69,
+      name: 'Admin Puja',
+      email: AdminConfig.adminEmail,
+      role: 'customer',
+    );
+    const sharedClassAdmin = UserModel(
       id: 1,
-      name: 'Owner',
-      email: 'owner@test.id',
+      name: 'Shared Admin',
+      email: 'admin@tokodemo.test',
       role: 'admin',
     );
     const customerUser = UserModel(
@@ -1377,136 +1405,68 @@ void main() {
       role: 'customer',
     );
 
-    expect(adminUser.isStoreOwner, isTrue);
-    expect(adminUser.roleDisplayLabel, 'Pemilik Toko');
+    expect(pujaAdminUser.isPujaAdmin, isTrue);
+    expect(pujaAdminUser.isStoreOwner, isTrue);
+    expect(pujaAdminUser.roleDisplayLabel, 'Admin');
+
+    // Akun admin bersama kelas tidak otomatis menjadi admin Puja Elektronik
+    expect(sharedClassAdmin.isPujaAdmin, isFalse);
+    expect(sharedClassAdmin.isStoreOwner, isFalse);
+    expect(sharedClassAdmin.roleDisplayLabel, 'Pembeli');
+
+    expect(customerUser.isPujaAdmin, isFalse);
     expect(customerUser.isStoreOwner, isFalse);
     expect(customerUser.roleDisplayLabel, 'Pembeli');
   });
 
-  testWidgets(
-      'Kelola Produk & Dropdown Form Produk hanya menampilkan kategori elektronik',
-      (tester) async {
-    final tokenStorage = _InMemoryTokenStorage();
-    await tokenStorage.saveToken('1|admintoken');
-
-    final adapter = _FakeHttpClientAdapter((options) {
-      if (options.path == '/profile') {
-        return _jsonResponse(<String, dynamic>{
-          'success': true,
-          'data': <String, dynamic>{
-            'user': <String, dynamic>{
-              'id': 1,
-              'name': 'Admin Toko',
-              'email': 'admin@tokodemo.test',
-              'role': 'admin',
-            },
-            'profile': null,
-          },
-        });
-      }
-      if (options.path == '/categories') {
-        return _jsonResponse(<String, dynamic>{
-          'success': true,
-          'data': <dynamic>[
-            <String, dynamic>{
-              'id': 1,
-              'name': 'Elektronik',
-              'slug': 'elektronik',
-              'is_active': true,
-            },
-            <String, dynamic>{
-              'id': 2,
-              'name': 'Fashion',
-              'slug': 'fashion',
-              'is_active': true,
-            },
-            <String, dynamic>{
-              'id': 3,
-              'name': 'Peralatan Rumah',
-              'slug': 'peralatan-rumah',
-              'is_active': true,
-            },
-            <String, dynamic>{
-              'id': 4,
-              'name': 'Aksesoris',
-              'slug': 'aksesoris',
-              'description': 'Aksesoris komputer dan perangkat mobile.',
-              'is_active': true,
-            },
-          ],
-          'pagination': <String, dynamic>{
-            'current_page': 1,
-            'per_page': 10,
-            'total': 4,
-            'last_page': 1,
-          },
-        });
-      }
-      if (options.path == '/products') {
-        return _jsonResponse(<String, dynamic>{
-          'success': true,
-          'data': <dynamic>[
-            <String, dynamic>{
-              'id': 1,
-              'category': <String, dynamic>{
-                'id': 1,
-                'name': 'Elektronik',
-                'slug': 'elektronik',
-              },
-              'name': 'Smart TV 43 Inch',
-              'slug': 'smart-tv-43-inch',
-              'price': '4200000.00',
-              'stock': 8,
-              'is_active': true,
-            },
-            <String, dynamic>{
-              'id': 6,
-              'category': <String, dynamic>{
-                'id': 2,
-                'name': 'Fashion',
-                'slug': 'fashion',
-              },
-              'name': 'Kemeja Pria Casual',
-              'slug': 'kemeja-pria-casual',
-              'price': '175000.00',
-              'stock': 35,
-              'is_active': true,
-            },
-          ],
-          'pagination': <String, dynamic>{
-            'current_page': 1,
-            'per_page': 10,
-            'total': 2,
-            'last_page': 1,
-          },
-        });
-      }
-      return _jsonResponse(<String, dynamic>{'success': false}, statusCode: 404);
-    });
-
-    await tester.pumpWidget(
-      _buildTestApp(tokenStorage: tokenStorage, adapter: adapter),
+  test(
+      'CatalogViewModel menyimpan katalog mandiri ke SharedPreferences dan tetap tersedia saat dimuat ulang',
+      () async {
+    final writerService = LocalCatalogService();
+    final writerViewModel = CatalogViewModel(
+      localCatalogService: writerService,
     );
-    await tester.pumpAndSettle();
 
-    // Masuk ke Kelola Produk
-    await tester.tap(find.text('Kelola Produk'));
-    await tester.pumpAndSettle();
+    const apiLaptop = ProductModel(
+      id: 1,
+      category: CategoryModel(
+        id: 1,
+        name: 'Elektronik',
+        slug: 'elektronik',
+        description: 'Smartphone dan laptop',
+      ),
+      name: 'Laptop Asus Vivobook 14',
+      slug: 'laptop-asus-vivobook-14',
+      price: 7500000,
+      stock: 10,
+    );
 
-    expect(find.text('Smart TV 43 Inch'), findsOneWidget);
-    expect(find.text('Kemeja Pria Casual'), findsNothing);
+    final importedFirst = await writerViewModel.importApiProduct(apiLaptop);
+    final importedDuplicate = await writerViewModel.importApiProduct(apiLaptop);
+    final addedManual = await writerViewModel.addManualProduct(
+      categoryName: 'Aksesoris',
+      name: 'Kabel HDMI 2m',
+      slug: 'kabel-hdmi-2m',
+      price: 65000,
+      stock: 20,
+    );
 
-    // Buka Form Tambah Produk dan periksa dropdown kategori
-    await tester.tap(find.text('Tambah Produk'));
-    await tester.pumpAndSettle();
+    expect(importedFirst, isTrue);
+    expect(importedDuplicate, isFalse);
+    expect(addedManual, isTrue);
 
-    await tester.tap(find.byType(DropdownButtonFormField<int>));
-    await tester.pumpAndSettle();
+    // Simulasikan aplikasi dibuka ulang dengan instance service & ViewModel baru
+    final readerViewModel = CatalogViewModel(
+      localCatalogService: LocalCatalogService(),
+    );
+    await readerViewModel.loadCatalog();
 
-    expect(find.text('Elektronik'), findsWidgets);
-    expect(find.text('Peralatan Rumah'), findsWidgets);
-    expect(find.text('Aksesoris'), findsWidgets);
-    expect(find.text('Fashion'), findsNothing);
+    expect(readerViewModel.catalogProducts.length, 2);
+    expect(readerViewModel.containsApiProduct(1), isTrue);
+    expect(
+      readerViewModel.catalogProducts.any((p) => p.name == 'Kabel HDMI 2m'),
+      isTrue,
+    );
   });
 
   test('ProductRepository menolak sukses semu jika gambar upload tidak tersimpan di server',

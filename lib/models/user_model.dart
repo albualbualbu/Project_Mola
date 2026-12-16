@@ -1,3 +1,4 @@
+import '../core/constants/admin_config.dart';
 import '../core/constants/api_constants.dart';
 
 // USER & PROFILE MODEL
@@ -35,17 +36,18 @@ class UserModel {
   final String? avatarUrl;
 
   // ROLE HELPERS
-  bool get isStoreOwner => role?.toLowerCase() == 'admin';
+  bool get isPujaAdmin => AdminConfig.isPujaAdminEmail(email);
+
+  bool get isStoreOwner => isPujaAdmin;
 
   String get roleDisplayLabel {
-    switch (role?.toLowerCase()) {
-      case 'admin':
-        return 'Pemilik Toko';
-      case 'customer':
-        return 'Pembeli';
-      default:
-        return role ?? '-';
+    if (isPujaAdmin) {
+      return 'Admin';
     }
+    if (role?.toLowerCase() == 'customer') {
+      return 'Pembeli';
+    }
+    return role != null && role!.isNotEmpty ? 'Pembeli' : '-';
   }
 
   // JSON PARSING

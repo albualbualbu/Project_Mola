@@ -93,7 +93,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                 ),
                                 const SizedBox(height: 4),
                                 Text(
-                                  'Silakan masuk untuk mengakses katalog dan pengelolaan PUJA ELEKTRONIK.',
+                                  'Masuk untuk melihat produk pilihan Puja Elektronik.',
                                   style: textTheme.bodySmall?.copyWith(
                                     color: AppColors.textSecondary,
                                   ),

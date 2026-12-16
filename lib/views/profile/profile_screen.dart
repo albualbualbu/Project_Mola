@@ -310,7 +310,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Profil Saya'),
+        title: const Text('Profil'),
         actions: [
           Consumer<ProfileViewModel>(
             builder: (context, profileViewModel, _) {
@@ -469,7 +469,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              'Informasi Akun & Profil',
+              'Pengaturan Akun',
               style: textTheme.titleMedium?.copyWith(
                 fontWeight: FontWeight.w700,
                 color: AppColors.white,
@@ -496,7 +496,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
             const Divider(height: 20, color: AppColors.border),
             _ProfileDetailRow(
               icon: Icons.verified_user_outlined,
-              label: 'Role',
+              label: 'Status Akun',
               value: user?.roleDisplayLabel ?? '-',
             ),
             const Divider(height: 20, color: AppColors.border),

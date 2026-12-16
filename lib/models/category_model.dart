@@ -31,20 +31,37 @@ class CategoryModel {
     'dekorasi',
     'makanan',
     'minuman',
+    'cake',
+    'cupcake',
+    'muffin',
+    'pastry',
+    'donut',
+    'cookie',
+    'macaron',
+    'pudding',
+    'dessert',
+    'drink',
+    'hamper',
+    'photocard',
+    'kartu foto',
+    'rte-',
     'kosmetik',
     'mainan',
     'buku',
   ];
 
-  static const List<String> _electronicsKeywords = <String>[
+  static const List<String> _coreCategorySlugs = <String>[
     'elektronik',
-    'aksesoris',
-    'peralatan rumah',
     'peralatan-rumah',
+  ];
+
+  static const List<String> _techDescriptionKeywords = <String>[
+    'elektronik',
     'gadget',
     'komputer',
     'laptop',
     'smartphone',
+    'mobile',
     'perangkat',
     'audio',
     'speaker',
@@ -54,14 +71,17 @@ class CategoryModel {
     'gaming',
     'charger',
     'kabel',
-    'lampu',
+    'lampu led',
     'kipas',
     'rice cooker',
     'blender',
   ];
 
   bool get isRelevantToElectronics {
-    final combined = '$name $slug ${description ?? ''}'.toLowerCase();
+    final lowerName = name.trim().toLowerCase();
+    final lowerSlug = slug.trim().toLowerCase();
+    final lowerDesc = (description ?? '').trim().toLowerCase();
+    final combined = '$lowerName $lowerSlug $lowerDesc';
 
     for (final keyword in _excludedKeywords) {
       if (combined.contains(keyword)) {
@@ -69,13 +89,31 @@ class CategoryModel {
       }
     }
 
-    for (final keyword in _electronicsKeywords) {
+    if (_coreCategorySlugs.contains(lowerSlug) ||
+        lowerName == 'elektronik' ||
+        lowerName == 'peralatan rumah') {
+      return true;
+    }
+
+    if (lowerSlug == 'aksesoris' || lowerName == 'aksesoris') {
+      if (lowerDesc.isEmpty) {
+        return true;
+      }
+      for (final keyword in _techDescriptionKeywords) {
+        if (lowerDesc.contains(keyword)) {
+          return true;
+        }
+      }
+      return false;
+    }
+
+    for (final keyword in _techDescriptionKeywords) {
       if (combined.contains(keyword)) {
         return true;
       }
     }
 
-    return true;
+    return false;
   }
 
   // JSON PARSING

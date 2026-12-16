@@ -2,14 +2,14 @@ import 'package:flutter/material.dart';
 
 import '../core/constants/app_colors.dart';
 import '../core/utils/formatters.dart';
-import '../models/product_model.dart';
+import '../models/catalog_product_model.dart';
 import 'product_image_box.dart';
 
 // PRODUCT CARD WIDGET
 class ProductCard extends StatelessWidget {
   const ProductCard({super.key, required this.product, required this.onTap});
 
-  final ProductModel product;
+  final CatalogProductModel product;
   final VoidCallback onTap;
 
   @override
@@ -28,6 +28,7 @@ class ProductCard extends StatelessWidget {
               aspectRatio: 4 / 3,
               child: ProductImageBox(
                 imageUrl: product.resolvedImageUrl,
+                imageBase64: product.imageBase64,
                 borderRadius: 0,
               ),
             ),
@@ -37,18 +38,16 @@ class ProductCard extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    if (product.category != null) ...[
-                      Text(
-                        product.category!.name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: textTheme.labelSmall?.copyWith(
-                          color: AppColors.textSecondary,
-                          fontWeight: FontWeight.w600,
-                        ),
+                    Text(
+                      product.categoryName,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: textTheme.labelSmall?.copyWith(
+                        color: AppColors.textSecondary,
+                        fontWeight: FontWeight.w600,
                       ),
-                      const SizedBox(height: 4),
-                    ],
+                    ),
+                    const SizedBox(height: 4),
                     Text(
                       product.name,
                       maxLines: 2,
