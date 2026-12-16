@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 
 import '../core/constants/app_colors.dart';
@@ -8,6 +11,7 @@ class ProductImageBox extends StatelessWidget {
   const ProductImageBox({
     super.key,
     required this.imageUrl,
+    this.imageBase64,
     this.width,
     this.height,
     this.borderRadius = 12,
@@ -15,6 +19,7 @@ class ProductImageBox extends StatelessWidget {
   });
 
   final String? imageUrl;
+  final String? imageBase64;
   final double? width;
   final double? height;
   final double borderRadius;
@@ -22,7 +27,35 @@ class ProductImageBox extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final memoryBytes = _decodeBase64(imageBase64);
     final url = imageUrl?.trim();
+
+    Widget content;
+    if (memoryBytes != null) {
+      content = Image.memory(
+        memoryBytes,
+        width: width,
+        height: height,
+        fit: BoxFit.cover,
+        errorBuilder: (_, _, _) => _buildPlaceholder(),
+      );
+    } else if (url == null || url.isEmpty) {
+      content = _buildPlaceholder();
+    } else {
+      content = SmartNetworkImage(
+        imageUrl: url,
+        width: width,
+        height: height,
+        fit: BoxFit.cover,
+        placeholder: const Center(
+          child: CircularProgressIndicator(
+            strokeWidth: 2,
+            color: AppColors.primary,
+          ),
+        ),
+        errorWidget: _buildPlaceholder(),
+      );
+    }
 
     return ClipRRect(
       borderRadius: BorderRadius.circular(borderRadius),
@@ -30,23 +63,18 @@ class ProductImageBox extends StatelessWidget {
         width: width,
         height: height,
         color: AppColors.surfaceSoft,
-        child: (url == null || url.isEmpty)
-            ? _buildPlaceholder()
-            : SmartNetworkImage(
-                imageUrl: url,
-                width: width,
-                height: height,
-                fit: BoxFit.cover,
-                placeholder: const Center(
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2,
-                    color: AppColors.primary,
-                  ),
-                ),
-                errorWidget: _buildPlaceholder(),
-              ),
+        child: content,
       ),
     );
+  }
+
+  static Uint8List? _decodeBase64(String? raw) {
+    if (raw == null || raw.trim().isEmpty) return null;
+    try {
+      return base64Decode(raw.trim());
+    } catch (_) {
+      return null;
+    }
   }
 
   Widget _buildPlaceholder() {

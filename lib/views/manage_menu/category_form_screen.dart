@@ -3,16 +3,16 @@ import 'package:provider/provider.dart';
 
 import '../../core/constants/app_colors.dart';
 import '../../core/utils/formatters.dart';
-import '../../models/category_model.dart';
+import '../../models/catalog_category_model.dart';
 import '../../viewmodels/auth_viewmodel.dart';
-import '../../viewmodels/category_viewmodel.dart';
+import '../../viewmodels/catalog_viewmodel.dart';
 import '../../widgets/error_banner.dart';
 
-// CATEGORY MANAGEMENT FORM PAGE
+// STORE CATEGORY FORM PAGE (ADMIN ONLY)
 class CategoryFormScreen extends StatefulWidget {
   const CategoryFormScreen({super.key, this.category});
 
-  final CategoryModel? category;
+  final CatalogCategoryModel? category;
 
   @override
   State<CategoryFormScreen> createState() => _CategoryFormScreenState();
@@ -48,39 +48,18 @@ class _CategoryFormScreenState extends State<CategoryFormScreen> {
     super.dispose();
   }
 
-  // FORM SUBMISSION
   Future<void> _submit() async {
     FocusScope.of(context).unfocus();
     if (!(_formKey.currentState?.validate() ?? false)) return;
 
-    final categoryViewModel = context.read<CategoryViewModel>();
+    final catalogViewModel = context.read<CatalogViewModel>();
     final slug = _slugController.text.trim().isNotEmpty
         ? _slugController.text.trim()
         : AppFormatters.toSlug(_nameController.text);
 
-    final candidateCategory = CategoryModel(
-      id: widget.category?.id ?? 0,
-      name: _nameController.text.trim(),
-      slug: slug,
-      description: _descriptionController.text.trim(),
-    );
-    if (!candidateCategory.isRelevantToElectronics) {
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(
-          const SnackBar(
-            content: Text(
-              'Kategori harus relevan dengan produk elektronik, aksesoris, atau peralatan rumah.',
-            ),
-            backgroundColor: AppColors.error,
-          ),
-        );
-      return;
-    }
-
     final bool success;
     if (_isEditMode) {
-      success = await categoryViewModel.updateCategory(
+      success = await catalogViewModel.updateStoreCategory(
         widget.category!.id,
         name: _nameController.text,
         slug: slug,
@@ -88,7 +67,7 @@ class _CategoryFormScreenState extends State<CategoryFormScreen> {
         isActive: _isActive,
       );
     } else {
-      success = await categoryViewModel.createCategory(
+      success = await catalogViewModel.addStoreCategory(
         name: _nameController.text,
         slug: slug,
         description: _descriptionController.text,
@@ -103,7 +82,7 @@ class _CategoryFormScreenState extends State<CategoryFormScreen> {
       ..showSnackBar(
         SnackBar(
           content: Text(
-            categoryViewModel.successMessage ??
+            catalogViewModel.successMessage ??
                 (_isEditMode
                     ? 'Kategori berhasil diperbarui.'
                     : 'Kategori berhasil ditambahkan.'),
@@ -114,13 +93,12 @@ class _CategoryFormScreenState extends State<CategoryFormScreen> {
     Navigator.of(context).pop();
   }
 
-  // CATEGORY FORM UI
   @override
   Widget build(BuildContext context) {
-    final isStoreOwner =
+    final isAdmin =
         context.watch<AuthViewModel>().currentUser?.isStoreOwner ?? false;
 
-    if (!isStoreOwner) {
+    if (!isAdmin) {
       return Scaffold(
         appBar: AppBar(
           title: Text(_isEditMode ? 'Edit Kategori' : 'Tambah Kategori'),
@@ -129,8 +107,7 @@ class _CategoryFormScreenState extends State<CategoryFormScreen> {
           child: Padding(
             padding: EdgeInsets.all(24),
             child: ErrorBanner(
-              message:
-                  'Akses ditolak. Fitur ini hanya tersedia untuk Pemilik Toko.',
+              message: 'Akses ditolak. Halaman ini hanya dapat diakses Admin.',
             ),
           ),
         ),
@@ -147,8 +124,8 @@ class _CategoryFormScreenState extends State<CategoryFormScreen> {
             padding: const EdgeInsets.all(24),
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 500),
-              child: Consumer<CategoryViewModel>(
-                builder: (context, categoryViewModel, _) {
+              child: Consumer<CatalogViewModel>(
+                builder: (context, catalogViewModel, _) {
                   return Card(
                     child: Padding(
                       padding: const EdgeInsets.all(20),
@@ -157,15 +134,15 @@ class _CategoryFormScreenState extends State<CategoryFormScreen> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            if (categoryViewModel.errorMessage != null) ...[
+                            if (catalogViewModel.errorMessage != null) ...[
                               ErrorBanner(
-                                message: categoryViewModel.errorMessage!,
+                                message: catalogViewModel.errorMessage!,
                               ),
                               const SizedBox(height: 16),
                             ],
                             TextFormField(
                               controller: _nameController,
-                              enabled: !categoryViewModel.isSubmitting,
+                              enabled: !catalogViewModel.isSubmitting,
                               validator: (val) =>
                                   (val == null || val.trim().isEmpty)
                                   ? 'Nama kategori wajib diisi.'
@@ -185,7 +162,7 @@ class _CategoryFormScreenState extends State<CategoryFormScreen> {
                             const SizedBox(height: 14),
                             TextFormField(
                               controller: _slugController,
-                              enabled: !categoryViewModel.isSubmitting,
+                              enabled: !catalogViewModel.isSubmitting,
                               onChanged: (_) => _slugEditedManually = true,
                               validator: (val) =>
                                   (val == null || val.trim().isEmpty)
@@ -200,7 +177,7 @@ class _CategoryFormScreenState extends State<CategoryFormScreen> {
                             TextFormField(
                               controller: _descriptionController,
                               maxLines: 3,
-                              enabled: !categoryViewModel.isSubmitting,
+                              enabled: !catalogViewModel.isSubmitting,
                               decoration: const InputDecoration(
                                 labelText: 'Deskripsi (Opsional)',
                                 hintText: 'Deskripsi singkat kategori...',
@@ -212,7 +189,7 @@ class _CategoryFormScreenState extends State<CategoryFormScreen> {
                               title: const Text('Kategori Aktif'),
                               value: _isActive,
                               activeThumbColor: AppColors.primary,
-                              onChanged: categoryViewModel.isSubmitting
+                              onChanged: catalogViewModel.isSubmitting
                                   ? null
                                   : (value) {
                                       setState(() {
@@ -224,10 +201,10 @@ class _CategoryFormScreenState extends State<CategoryFormScreen> {
                             SizedBox(
                               height: 48,
                               child: ElevatedButton(
-                                onPressed: categoryViewModel.isSubmitting
+                                onPressed: catalogViewModel.isSubmitting
                                     ? null
                                     : _submit,
-                                child: categoryViewModel.isSubmitting
+                                child: catalogViewModel.isSubmitting
                                     ? const SizedBox(
                                         width: 22,
                                         height: 22,

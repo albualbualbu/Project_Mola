@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -6,24 +7,31 @@ import 'package:provider/provider.dart';
 
 import '../../core/constants/app_colors.dart';
 import '../../core/utils/formatters.dart';
-import '../../models/product_model.dart';
+import '../../models/catalog_product_model.dart';
 import '../../viewmodels/auth_viewmodel.dart';
+import '../../viewmodels/catalog_viewmodel.dart';
 import '../../viewmodels/category_viewmodel.dart';
-import '../../viewmodels/product_viewmodel.dart';
 import '../../widgets/error_banner.dart';
 import '../../widgets/product_image_box.dart';
 
-// PRODUCT MANAGEMENT FORM PAGE
+// STORE PRODUCT FORM PAGE (ADMIN ONLY)
 class ProductFormScreen extends StatefulWidget {
-  const ProductFormScreen({super.key, this.product});
+  const ProductFormScreen({super.key, this.catalogProduct});
 
-  final ProductModel? product;
+  final CatalogProductModel? catalogProduct;
 
   @override
   State<ProductFormScreen> createState() => _ProductFormScreenState();
 }
 
 class _ProductFormScreenState extends State<ProductFormScreen> {
+  static const int _maxLocalImageBytes = 1536 * 1024;
+  static const List<String> _defaultCategories = <String>[
+    'Elektronik',
+    'Peralatan Rumah',
+    'Aksesoris',
+  ];
+
   final _formKey = GlobalKey<FormState>();
   final _picker = ImagePicker();
 
@@ -34,20 +42,23 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
   late final TextEditingController _priceController;
   late final TextEditingController _stockController;
   late final TextEditingController _weightController;
+  late final TextEditingController _imageUrlController;
 
-  int? _selectedCategoryId;
+  String _selectedCategoryName = 'Elektronik';
   bool _isActive = true;
   bool _slugEditedManually = false;
 
   Uint8List? _selectedImageBytes;
   String? _selectedImageFilename;
+  String? _existingImageBase64;
+  bool _clearExistingLocalImage = false;
 
-  bool get _isEditMode => widget.product != null;
+  bool get _isEditMode => widget.catalogProduct != null;
 
   @override
   void initState() {
     super.initState();
-    final p = widget.product;
+    final p = widget.catalogProduct;
     _nameController = TextEditingController(text: p?.name ?? '');
     _slugController = TextEditingController(text: p?.slug ?? '');
     _skuController = TextEditingController(text: p?.sku ?? '');
@@ -61,29 +72,20 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
     _weightController = TextEditingController(
       text: p?.weight != null ? p!.weight.toString() : '',
     );
-    _selectedCategoryId = p?.category?.id;
+    _imageUrlController = TextEditingController(text: p?.imageUrl ?? '');
+    _selectedCategoryName = p?.categoryName ?? 'Elektronik';
     _isActive = p?.isActive ?? true;
     _slugEditedManually = _isEditMode;
+    _existingImageBase64 = p?.imageBase64;
 
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted) return;
+      final catalogViewModel = context.read<CatalogViewModel>();
       final categoryViewModel = context.read<CategoryViewModel>();
+      await catalogViewModel.loadCatalog();
+      if (!mounted) return;
       if (categoryViewModel.categories.isEmpty) {
         await categoryViewModel.fetchCategories(fetchAllPages: true);
-      }
-      if (!mounted) return;
-      final allowedCategories = categoryViewModel.electronicCategories;
-      final currentIsAllowed = allowedCategories.any(
-        (category) => category.id == _selectedCategoryId,
-      );
-      if (!currentIsAllowed && allowedCategories.isNotEmpty) {
-        setState(() {
-          _selectedCategoryId = allowedCategories.first.id;
-        });
-      } else if (!currentIsAllowed) {
-        setState(() {
-          _selectedCategoryId = null;
-        });
       }
     });
   }
@@ -97,13 +99,45 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
     _priceController.dispose();
     _stockController.dispose();
     _weightController.dispose();
+    _imageUrlController.dispose();
     super.dispose();
+  }
+
+  List<String> _buildCategoryOptions(
+    CatalogViewModel catalogViewModel,
+    CategoryViewModel categoryViewModel,
+  ) {
+    final options = <String>[];
+    final seen = <String>{};
+
+    void addOption(String value) {
+      final trimmed = value.trim();
+      if (trimmed.isNotEmpty && seen.add(trimmed.toLowerCase())) {
+        options.add(trimmed);
+      }
+    }
+
+    for (final catName in catalogViewModel.selectableCategoryNames) {
+      addOption(catName);
+    }
+    for (final cat in categoryViewModel.electronicCategories) {
+      addOption(cat.name);
+    }
+    for (final fallback in _defaultCategories) {
+      addOption(fallback);
+    }
+    addOption(_selectedCategoryName);
+    return options;
   }
 
   // IMAGE PICKER
   Future<void> _pickImage() async {
     try {
-      final file = await _picker.pickImage(source: ImageSource.gallery);
+      final file = await _picker.pickImage(
+        source: ImageSource.gallery,
+        maxWidth: 800,
+        imageQuality: 78,
+      );
       if (file == null || !mounted) return;
       final bytes = await file.readAsBytes();
       if (!mounted) return;
@@ -134,10 +168,22 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
           );
         return;
       }
+      if (bytes.length > _maxLocalImageBytes) {
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            const SnackBar(
+              content: Text('Ukuran gambar maksimal 1.5 MB.'),
+              backgroundColor: AppColors.error,
+            ),
+          );
+        return;
+      }
 
       setState(() {
         _selectedImageBytes = bytes;
         _selectedImageFilename = file.name;
+        _clearExistingLocalImage = false;
       });
     } catch (_) {
       if (!mounted) return;
@@ -157,43 +203,56 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
     FocusScope.of(context).unfocus();
     if (!(_formKey.currentState?.validate() ?? false)) return;
 
-    if (_selectedCategoryId == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Pilih kategori produk terlebih dahulu.'),
-          backgroundColor: AppColors.error,
-        ),
-      );
-      return;
+    final catalogViewModel = context.read<CatalogViewModel>();
+    final categoryViewModel = context.read<CategoryViewModel>();
+
+    int? matchedCategoryId;
+    for (final cat in categoryViewModel.electronicCategories) {
+      if (cat.name.toLowerCase() == _selectedCategoryName.toLowerCase()) {
+        matchedCategoryId = cat.id;
+        break;
+      }
     }
 
-    final productViewModel = context.read<ProductViewModel>();
     final price = double.parse(_priceController.text.trim());
     final stock = int.parse(_stockController.text.trim());
     final weight = double.tryParse(_weightController.text.trim());
     final slug = _slugController.text.trim().isNotEmpty
         ? _slugController.text.trim()
         : AppFormatters.toSlug(_nameController.text);
+    final imageUrl = _imageUrlController.text.trim().isEmpty
+        ? null
+        : _imageUrlController.text.trim();
+    final nextImageBase64 = _selectedImageBytes != null
+        ? base64Encode(_selectedImageBytes!)
+        : (_clearExistingLocalImage ? null : _existingImageBase64);
 
     final bool success;
     if (_isEditMode) {
-      success = await productViewModel.updateProduct(
-        widget.product!.id,
-        categoryId: _selectedCategoryId,
-        name: _nameController.text,
+      final updated = widget.catalogProduct!.copyWith(
+        categoryId: matchedCategoryId ?? widget.catalogProduct!.categoryId,
+        categoryName: _selectedCategoryName,
+        name: _nameController.text.trim(),
         slug: slug,
-        sku: _skuController.text,
-        description: _descriptionController.text,
+        sku: _skuController.text.trim(),
+        clearSku: _skuController.text.trim().isEmpty,
+        description: _descriptionController.text.trim(),
+        clearDescription: _descriptionController.text.trim().isEmpty,
         price: price,
         stock: stock,
         weight: weight,
+        clearWeight: _weightController.text.trim().isEmpty,
+        imageUrl: imageUrl,
+        clearImageUrl: imageUrl == null,
+        imageBase64: nextImageBase64,
+        clearImageBase64: nextImageBase64 == null,
         isActive: _isActive,
-        imageBytes: _selectedImageBytes,
-        imageFilename: _selectedImageFilename,
       );
+      success = await catalogViewModel.updateCatalogProduct(updated);
     } else {
-      success = await productViewModel.createProduct(
-        categoryId: _selectedCategoryId!,
+      success = await catalogViewModel.addManualProduct(
+        categoryId: matchedCategoryId,
+        categoryName: _selectedCategoryName,
         name: _nameController.text,
         slug: slug,
         sku: _skuController.text,
@@ -201,9 +260,9 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
         price: price,
         stock: stock,
         weight: weight,
+        imageUrl: imageUrl,
+        imageBase64: nextImageBase64,
         isActive: _isActive,
-        imageBytes: _selectedImageBytes,
-        imageFilename: _selectedImageFilename,
       );
     }
 
@@ -214,7 +273,7 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
       ..showSnackBar(
         SnackBar(
           content: Text(
-            productViewModel.successMessage ??
+            catalogViewModel.successMessage ??
                 (_isEditMode
                     ? 'Produk berhasil diperbarui.'
                     : 'Produk berhasil ditambahkan.'),
@@ -228,10 +287,10 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
   // PRODUCT FORM UI
   @override
   Widget build(BuildContext context) {
-    final isStoreOwner =
+    final isAdmin =
         context.watch<AuthViewModel>().currentUser?.isStoreOwner ?? false;
 
-    if (!isStoreOwner) {
+    if (!isAdmin) {
       return Scaffold(
         appBar: AppBar(
           title: Text(_isEditMode ? 'Edit Produk' : 'Tambah Produk'),
@@ -240,8 +299,7 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
           child: Padding(
             padding: EdgeInsets.all(24),
             child: ErrorBanner(
-              message:
-                  'Akses ditolak. Fitur ini hanya tersedia untuk Pemilik Toko.',
+              message: 'Akses ditolak. Halaman ini hanya dapat diakses Admin.',
             ),
           ),
         ),
@@ -258,9 +316,12 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
             padding: const EdgeInsets.all(24),
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 540),
-              child: Consumer2<ProductViewModel, CategoryViewModel>(
-                builder: (context, productViewModel, categoryViewModel, _) {
-                  final categories = categoryViewModel.electronicCategories;
+              child: Consumer2<CatalogViewModel, CategoryViewModel>(
+                builder: (context, catalogViewModel, categoryViewModel, _) {
+                  final categories = _buildCategoryOptions(
+                    catalogViewModel,
+                    categoryViewModel,
+                  );
 
                   return Card(
                     child: Padding(
@@ -270,22 +331,30 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            if (productViewModel.errorMessage != null) ...[
+                            if (catalogViewModel.errorMessage != null) ...[
                               ErrorBanner(
-                                message: productViewModel.errorMessage!,
+                                message: catalogViewModel.errorMessage!,
                               ),
                               const SizedBox(height: 16),
                             ],
                             _buildImageSection(),
-                            const SizedBox(height: 16),
-                            DropdownButtonFormField<int>(
+                            const SizedBox(height: 14),
+                            TextFormField(
+                              controller: _imageUrlController,
+                              enabled: !catalogViewModel.isSubmitting,
+                              decoration: const InputDecoration(
+                                labelText: 'URL Gambar (Opsional)',
+                                hintText: 'https://...',
+                              ),
+                              onChanged: (_) => setState(() {}),
+                            ),
+                            const SizedBox(height: 14),
+                            DropdownButtonFormField<String>(
                               initialValue:
-                                  categories.any(
-                                    (c) => c.id == _selectedCategoryId,
-                                  )
-                                  ? _selectedCategoryId
-                                  : null,
-                              validator: (val) => val == null
+                                  categories.contains(_selectedCategoryName)
+                                  ? _selectedCategoryName
+                                  : categories.first,
+                              validator: (val) => (val == null || val.isEmpty)
                                   ? 'Kategori produk wajib dipilih.'
                                   : null,
                               decoration: const InputDecoration(
@@ -293,24 +362,25 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
                               ),
                               items: categories
                                   .map(
-                                    (c) => DropdownMenuItem<int>(
-                                      value: c.id,
-                                      child: Text(c.name),
+                                    (c) => DropdownMenuItem<String>(
+                                      value: c,
+                                      child: Text(c),
                                     ),
                                   )
                                   .toList(),
-                              onChanged: productViewModel.isSubmitting
+                              onChanged: catalogViewModel.isSubmitting
                                   ? null
                                   : (value) {
+                                      if (value == null) return;
                                       setState(() {
-                                        _selectedCategoryId = value;
+                                        _selectedCategoryName = value;
                                       });
                                     },
                             ),
                             const SizedBox(height: 14),
                             TextFormField(
                               controller: _nameController,
-                              enabled: !productViewModel.isSubmitting,
+                              enabled: !catalogViewModel.isSubmitting,
                               validator: (val) =>
                                   (val == null || val.trim().isEmpty)
                                   ? 'Nama produk wajib diisi.'
@@ -330,7 +400,7 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
                             const SizedBox(height: 14),
                             TextFormField(
                               controller: _slugController,
-                              enabled: !productViewModel.isSubmitting,
+                              enabled: !catalogViewModel.isSubmitting,
                               onChanged: (_) => _slugEditedManually = true,
                               validator: (val) =>
                                   (val == null || val.trim().isEmpty)
@@ -344,7 +414,7 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
                             const SizedBox(height: 14),
                             TextFormField(
                               controller: _skuController,
-                              enabled: !productViewModel.isSubmitting,
+                              enabled: !catalogViewModel.isSubmitting,
                               decoration: const InputDecoration(
                                 labelText: 'SKU (Opsional)',
                                 hintText: 'Contoh: ELK-001',
@@ -357,7 +427,7 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
                                   child: TextFormField(
                                     controller: _priceController,
                                     keyboardType: TextInputType.number,
-                                    enabled: !productViewModel.isSubmitting,
+                                    enabled: !catalogViewModel.isSubmitting,
                                     validator: (val) {
                                       final parsed = double.tryParse(
                                         val?.trim() ?? '',
@@ -369,7 +439,7 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
                                     },
                                     decoration: const InputDecoration(
                                       labelText: 'Harga (Rp)',
-                                      hintText: '3500',
+                                      hintText: '250000',
                                     ),
                                   ),
                                 ),
@@ -378,7 +448,7 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
                                   child: TextFormField(
                                     controller: _stockController,
                                     keyboardType: TextInputType.number,
-                                    enabled: !productViewModel.isSubmitting,
+                                    enabled: !catalogViewModel.isSubmitting,
                                     validator: (val) {
                                       final parsed = int.tryParse(
                                         val?.trim() ?? '',
@@ -390,7 +460,7 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
                                     },
                                     decoration: const InputDecoration(
                                       labelText: 'Stok',
-                                      hintText: '20',
+                                      hintText: '15',
                                     ),
                                   ),
                                 ),
@@ -403,7 +473,7 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
                                   const TextInputType.numberWithOptions(
                                     decimal: true,
                                   ),
-                              enabled: !productViewModel.isSubmitting,
+                              enabled: !catalogViewModel.isSubmitting,
                               validator: (val) {
                                 final trimmed = val?.trim() ?? '';
                                 if (trimmed.isEmpty) return null;
@@ -415,14 +485,14 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
                               },
                               decoration: const InputDecoration(
                                 labelText: 'Berat (Opsional)',
-                                hintText: '0.08',
+                                hintText: '500',
                               ),
                             ),
                             const SizedBox(height: 14),
                             TextFormField(
                               controller: _descriptionController,
                               maxLines: 3,
-                              enabled: !productViewModel.isSubmitting,
+                              enabled: !catalogViewModel.isSubmitting,
                               decoration: const InputDecoration(
                                 labelText: 'Deskripsi (Opsional)',
                                 hintText: 'Deskripsi singkat produk...',
@@ -434,7 +504,7 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
                               title: const Text('Produk Aktif'),
                               value: _isActive,
                               activeThumbColor: AppColors.primary,
-                              onChanged: productViewModel.isSubmitting
+                              onChanged: catalogViewModel.isSubmitting
                                   ? null
                                   : (value) {
                                       setState(() {
@@ -446,10 +516,10 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
                             SizedBox(
                               height: 48,
                               child: ElevatedButton(
-                                onPressed: productViewModel.isSubmitting
+                                onPressed: catalogViewModel.isSubmitting
                                     ? null
                                     : _submit,
-                                child: productViewModel.isSubmitting
+                                child: catalogViewModel.isSubmitting
                                     ? const SizedBox(
                                         width: 22,
                                         height: 22,
@@ -461,7 +531,7 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
                                     : Text(
                                         _isEditMode
                                             ? 'Simpan Perubahan'
-                                            : 'Tambah Produk',
+                                            : 'Simpan Produk',
                                       ),
                               ),
                             ),
@@ -481,6 +551,9 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
 
   // IMAGE PREVIEW SECTION
   Widget _buildImageSection() {
+    final activeBase64 = _clearExistingLocalImage ? null : _existingImageBase64;
+    final hasLocalImage = _selectedImageBytes != null || activeBase64 != null;
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -496,17 +569,38 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
         else
           SizedBox(
             height: 140,
-            child: ProductImageBox(imageUrl: widget.product?.resolvedImageUrl),
+            child: ProductImageBox(
+              imageUrl: _imageUrlController.text.trim(),
+              imageBase64: activeBase64,
+            ),
           ),
         const SizedBox(height: 10),
-        OutlinedButton.icon(
-          onPressed: _pickImage,
-          icon: const Icon(Icons.image_outlined),
-          label: Text(
-            _selectedImageFilename != null
-                ? 'Ganti Gambar ($_selectedImageFilename)'
-                : 'Pilih Gambar Produk',
-          ),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            OutlinedButton.icon(
+              onPressed: _pickImage,
+              icon: const Icon(Icons.image_outlined),
+              label: Text(
+                _selectedImageFilename != null
+                    ? 'Ganti Gambar ($_selectedImageFilename)'
+                    : 'Pilih Gambar',
+              ),
+            ),
+            if (hasLocalImage)
+              TextButton.icon(
+                onPressed: () {
+                  setState(() {
+                    _selectedImageBytes = null;
+                    _selectedImageFilename = null;
+                    _clearExistingLocalImage = true;
+                  });
+                },
+                icon: const Icon(Icons.delete_outline),
+                label: const Text('Hapus Gambar'),
+              ),
+          ],
         ),
       ],
     );

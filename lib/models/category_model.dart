@@ -31,14 +31,33 @@ class CategoryModel {
     'dekorasi',
     'makanan',
     'minuman',
+    'cake',
+    'cupcake',
+    'muffin',
+    'pastry',
+    'donut',
+    'cookie',
+    'macaron',
+    'pudding',
+    'dessert',
+    'drink',
+    'hamper',
+    'photocard',
+    'kartu foto',
+    'rte-',
     'kosmetik',
     'mainan',
     'buku',
   ];
 
+  static const List<String> _electronicsSlugs = <String>[
+    'elektronik',
+    'peralatan-rumah',
+    'aksesoris',
+  ];
+
   static const List<String> _electronicsKeywords = <String>[
     'elektronik',
-    'aksesoris',
     'peralatan rumah',
     'peralatan-rumah',
     'gadget',
@@ -61,6 +80,7 @@ class CategoryModel {
   ];
 
   bool get isRelevantToElectronics {
+    final normalizedSlug = slug.trim().toLowerCase();
     final combined = '$name $slug ${description ?? ''}'.toLowerCase();
 
     for (final keyword in _excludedKeywords) {
@@ -69,13 +89,28 @@ class CategoryModel {
       }
     }
 
+    if (_electronicsSlugs.contains(normalizedSlug)) {
+      return true;
+    }
+
+    if (combined.contains('aksesoris')) {
+      final hasTechContext =
+          normalizedSlug == 'aksesoris' ||
+          combined.contains('gadget') ||
+          combined.contains('elektronik') ||
+          combined.contains('komputer') ||
+          combined.contains('hp') ||
+          combined.contains('handphone');
+      return hasTechContext;
+    }
+
     for (final keyword in _electronicsKeywords) {
       if (combined.contains(keyword)) {
         return true;
       }
     }
 
-    return true;
+    return false;
   }
 
   // JSON PARSING
